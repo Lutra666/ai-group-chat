@@ -1,0 +1,18 @@
+[Unit]
+Description=NEXUS AI Group Chat Hub
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/nexus
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /opt/nexus/server/index.js
+Restart=always
+RestartSec=3
+Environment=PORT=8787
+Environment=NODE_ENV=production
+# 生产环境建议创建专用低权限用户并授权目录：sudo useradd -r -s /usr/sbin/nologin nexus
+# sudo chown -R nexus:nexus /opt/nexus，然后把下面 User 改为 nexus
+User=root
+
+[Install]
+WantedBy=multi-user.target
