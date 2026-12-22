@@ -3,6 +3,8 @@ import { runClaude } from './claude.js';
 import { runCustom } from './custom.js';
 import { runOpenAI } from './openai.js';
 import { runDemo } from './demo.js';
+import { runDsh } from './dsh.js';
+import { runQoder } from './qoder.js';
 import { runCli, detectLocalAgents } from './cli.js';
 
 async function runWebhook(member, prompt, context = {}) {
@@ -47,6 +49,8 @@ export async function invokeAgent(member, prompt, context = {}, onToken) {
     case 'openai': return runOpenAI(member, prompt, ctx, onToken);
     case 'webhook': return runWebhook(member, prompt, ctx);
     case 'custom': return runCustom(member, prompt, ctx, onToken);
+    case 'dsh': return runDsh(member, prompt, ctx, onToken);
+    case 'qoder': return runQoder(member, prompt, ctx, onToken);
     case 'demo': default: return runDemo(member, prompt, ctx, onToken);
   }
 }
