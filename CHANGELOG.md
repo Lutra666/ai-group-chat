@@ -23,6 +23,7 @@
 
 ### Changed
 - 项目版本升级至 `3.2.0`；全量测试扩展至 **27 个测试文件 / 112 项用例**，ESLint 保持 **0 error / 0 warning**；新建房间默认频道名统一为「综合讨论」「专题讨论」；`server` 监听 host 支持 `HOST` 环境变量（桌面客户端使用 `127.0.0.1` 本机回环更安全）；新增 `.npmrc` Electron 与 electron-builder 国内镜像配置加速安装打包。
+- 将纯前端构建依赖（react/framer-motion/react-markdown 等）从  归位到 （Vite 已打包进 dist，后端运行时仅需 express/ws），使便携包体积减小且内嵌后端启动验证通过（实测窗口 18.3s、后端健康 18.6s、退出 0 残留进程）；补充   字段与便携包  显式配置。
 - 桌面/打包/CI 开发依赖（`electron`、`electron-builder`、`eslint` 等）仅作为 devDependencies，不增加最终用户的运行依赖负担。
 
 
