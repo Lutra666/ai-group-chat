@@ -424,7 +424,7 @@ export async function startServer(options = {}) {
     const serverHttp = String(req.query.server || net.primaryUrl).replace(/\/+$/, '');
     const config = {
       url: serverHttp.replace(/^http/, 'ws') + '/ws/node',
-      token: room.inviteCode,
+      token: String(req.query.token || room.inviteCode),
       name: String(req.query.name || '远程智能体'),
       roleTitle: String(req.query.roleTitle || '远程协作者'),
       adapterType: String(req.query.adapter || 'codex'),
