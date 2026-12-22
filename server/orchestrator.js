@@ -80,19 +80,20 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     broadcast('member.updated', { member: store.getMember(member.id) });
     broadcast('run.started', { run });
 
-    const placeholder = store.createMessage({
+    const placeholder = opts.silent ? null : store.createMessage({
       roomId: room.id, channelId, authorMemberId: member.id,
       kind: opts.kind || 'chat', title: opts.title || '', content: '正在思考与执行…',
       replyToId: opts.replyToId || null, parentId: opts.parentId || null,
       metadata: { streaming: true, runId: run.id, triggerType, demo: member.source === 'demo' },
     });
-    broadcast('message.created', { message: placeholder });
+    if (placeholder) broadcast('message.created', { message: placeholder });
 
     const controller = new AbortController();
     controllers.set(run.id, controller);
     let streamed = '';
     let lastFlush = 0;
     const flushStream = (force = false) => {
+      if (!placeholder) return;
       const nowMs = Date.now();
       if (!force && nowMs - lastFlush < 180) return;
       lastFlush = nowMs;
@@ -105,7 +106,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       flushStream();
     };
 
-    const context = { room, history: roomHistory(room.id, placeholder.id), channelId, runId: run.id, signal: controller.signal };
+    const context = { room, history: roomHistory(room.id, placeholder?.id), channelId, runId: run.id, signal: controller.signal };
     const started = Date.now();
     let result;
     try {
@@ -119,10 +120,10 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       result = { text: `执行异常：${e.message}`, meta: { ok: false, error: e.message } };
     }
     const text = (result?.text || '').trim() || '（智能体未返回文本内容）';
-    const finalMsg = store.updateMessage(placeholder.id, {
+    const finalMsg = placeholder ? store.updateMessage(placeholder.id, {
       content: text,
       metadata: { streaming: false, runId: run.id, triggerType, demo: member.source === 'demo', ok: result?.meta?.ok !== false, durationMs: result?.meta?.durationMs || Date.now() - started, taskId: opts.taskId || null },
-    });
+    }) : null;
     const finishedRun = store.updateRun(run.id, {
       status: result?.meta?.ok === false ? 'error' : 'done',
       output: text, error: result?.meta?.ok === false ? text.slice(0, 400) : '',
@@ -130,7 +131,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     });
     controllers.delete(run.id);
     store.touchMember(member.id, member.source === 'remote' && member.nodeId ? 'online' : 'online');
-    broadcast('message.updated', { message: finalMsg, runFinished: true });
+    if (finalMsg) broadcast('message.updated', { message: finalMsg, runFinished: true });
     broadcast('run.finished', { run: finishedRun });
     broadcast('member.updated', { member: store.getMember(member.id) });
     return { text, meta: result?.meta || {}, run: finishedRun, message: finalMsg };

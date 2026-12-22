@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createDatabase, uid, now } from './db.js';
 import { createOrchestrator } from './orchestrator.js';
+import { createSwarmManager } from './swarm.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
 import { detectLocalAgents } from './adapters/cli.js';
@@ -107,6 +108,13 @@ export async function startServer(options = {}) {
   };
 
   const orchestrator = createOrchestrator({ store, broadcast, externalRunner });
+  const swarmManager = createSwarmManager({ store, orchestrator, broadcast });
+
+  app.get('/api/swarms', (req, res) => res.json({ swarms: swarmManager.listSwarms(String(req.query.roomId || '')) }));
+  app.post('/api/rooms/:id/swarms', async (req, res) => {
+    try { res.json({ ok: true, swarm: await swarmManager.startSwarm({ roomId: req.params.id, ...req.body }) }); }
+    catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+  });
 
   const getFirstRoom = () => store.listRooms()[0];
   const humanFor = (roomId) => store.listMembers(roomId).find((m) => m.source === 'human') || store.createMember({ roomId, name: '我', roleTitle: '群主 · 主持人', source: 'human', adapterType: 'human', avatarColor: '#FBBF24' });
