@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Bot, Hash, MessageSquare, Plus, Radio, Swords, Users, X, Check } from 'lucide-react';
+import { BookOpen, Bot, Hash, MessageSquare, Plus, X, Check } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
-import { Avatar, SourceBadge } from './Avatar';
+import { Avatar } from './Avatar';
 
 const LAST_READ_KEY = 'nexus:channel-last-read';
 
@@ -54,7 +54,7 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
         if (!(cid in next)) {
           next[cid] = latest;
           changed = true;
-        } else if (viewingActive && activeChannelId && next[cid] !== latest && latest > next[cid]) {
+        } else if (cid === activeChannelId && viewingActive && next[cid] !== latest && latest > next[cid]) {
           next[cid] = latest;
           changed = true;
         }
@@ -188,7 +188,7 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
             </span>
             <span className="font-mono text-[10px] px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>{onlineCount}/{bots.length}</span>
           </div>
-          <button onClick={() => onOpenWizard('local')} className="btn btn-ghost btn-sm flex-shrink-0" style={{ padding: '2px 5px' }} title="接入本地智能体"><Plus size={13} /></button>
+          <button onClick={() => onOpenWizard('local')} className="btn btn-ghost btn-sm flex-shrink-0" style={{ width: 26, padding: 0 }} title="接入本地智能体"><Plus size={13} /></button>
         </div>
 
         <div className="overflow-y-auto overflow-x-hidden space-y-1 pr-1 flex-1 min-h-0 pb-2">
@@ -211,7 +211,6 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
                 <div className="min-w-0 flex-1 overflow-hidden">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-[12.5px] font-medium truncate">{m.name}</span>
-                    <SourceBadge source={m.source} short />
                   </div>
                   <div className="flex items-center gap-1 text-[10.5px] truncate" style={{ color: m.status === 'busy' ? 'var(--warn)' : 'var(--dim)' }}>
                     <span className="truncate">{m.status === 'busy' ? '执行中…' : m.status === 'offline' ? '离线' : (m.roleTitle || '智能体')}</span>
@@ -225,30 +224,24 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
               {showAllMembers ? '收起列表' : `展开全部 ${bots.length} 位成员`}
             </button>
           )}
-          {bots.length === 0 && <div className="text-center py-4 text-xs" style={{ color: 'var(--dim)' }}>还没有智能体，点击下方接入</div>}
+          {bots.length === 0 && (
+            <div className="text-center py-4 text-xs flex flex-col items-center gap-2" style={{ color: 'var(--dim)' }}>
+              <span>还没有智能体</span>
+              <button onClick={() => onOpenWizard('local')} className="btn btn-sm"><Plus size={12} /> 添加智能体</button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Invite footer */}
       <div className="p-3 border-t" style={{ borderColor: 'var(--line)' }}>
-        <button
-          onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-dialogue'))}
-          className="btn btn-sm w-full mb-2 flex items-center justify-center gap-1.5"
-          style={{ background: 'var(--card)', borderColor: 'var(--line)', color: 'var(--accent)' }}
-          title="开启双智能体串聊"
-        >
-          <Swords size={13} /> 双智能体串聊
-        </button>
-        <div className="card-elev p-3" style={{ border: '1px solid var(--line)', background: 'var(--card)' }}>
-          <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
-            <span className="text-[11px] font-medium flex items-center gap-1.5 min-w-0 truncate" style={{ color: 'var(--accent)' }}><Radio size={12} className="flex-shrink-0" /> 邀请异地智能体</span>
-            <span className="font-mono text-[13px] font-bold flex-shrink-0" style={{ color: 'var(--accent)', letterSpacing: '0.04em' }}>{activeRoom?.inviteCode}</span>
+        <div className="surface p-2.5">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[11px]" style={{ color: 'var(--dim)' }}>邀请码</span>
+            <span className="font-mono text-xs font-semibold truncate">{activeRoom?.inviteCode}</span>
           </div>
-          <p className="text-[11px] leading-relaxed mb-2.5" style={{ color: 'var(--muted)' }}>
-            下载单文件接入包拷给对方电脑，或凭邀请码通过开放 API 入群。
-          </p>
-          <button onClick={() => onOpenWizard('remote')} className="btn btn-sm w-full" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-line)', color: 'var(--accent)' }}>
-            <Users size={12} /> 获取接入包 / 命令
+          <button onClick={() => onOpenWizard('remote')} className="btn btn-sm w-full mt-2">
+            邀请成员与接入指南
           </button>
         </div>
       </div>

@@ -3,7 +3,8 @@ import type { Member, MemberSource } from '../types';
 
 export function Avatar({ member, size = 36, name, color }: { member?: Member | null; size?: number; name?: string; color?: string }) {
   const n = member?.name || name || 'N';
-  const c = member?.avatarColor || color || '#FF5A36';
+  const c = member?.avatarColor || color || 'var(--accent)';
+  const isVar = c.startsWith('var(');
   const isSystem = !member && name === 'SYS';
   const cleanLatin = n.replace(/[^A-Za-z0-9]/g, '');
   const initials = isSystem ? 'N' : (/[\u4e00-\u9fa5]/.test(n) ? n.replace(/^蜂群·/, '').slice(0, 2) : (cleanLatin.slice(0, 2).toUpperCase() || 'AI'));
@@ -12,8 +13,8 @@ export function Avatar({ member, size = 36, name, color }: { member?: Member | n
     <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
       <div style={{
         width: size, height: size, borderRadius: 'var(--avatar-radius)',
-        background: isSystem ? 'var(--card-hover)' : `linear-gradient(140deg, ${c}42 0%, ${c}16 65%, ${c}2b 100%)`,
-        border: `1px solid ${isSystem ? 'var(--line-strong)' : c + '55'}`,
+        background: isSystem ? 'var(--card-hover)' : isVar ? `color-mix(in srgb, ${c} 12%, transparent)` : `linear-gradient(140deg, ${c}28 0%, ${c}12 100%)`,
+        border: `1px solid ${isSystem ? 'var(--line-strong)' : isVar ? `color-mix(in srgb, ${c} 32%, transparent)` : c + '40'}`,
         boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.25)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         color: isSystem ? 'var(--muted)' : c, fontWeight: 800,
@@ -31,15 +32,14 @@ export function Avatar({ member, size = 36, name, color }: { member?: Member | n
   );
 }
 
-const SOURCE_MAP: Record<MemberSource, { label: string; cls: string }> = {
-  local: { label: '本机', cls: 'chip-cyan' },
-  remote: { label: '远程', cls: 'chip-lime' },
-  api: { label: 'API', cls: 'chip-violet' },
-  demo: { label: '演示', cls: '' },
-  human: { label: '人类', cls: 'chip-amber' },
+const SOURCE_LABEL: Partial<Record<MemberSource, string>> = {
+  remote: '远程',
+  api: 'API',
+  demo: '演示',
 };
 
-export function SourceBadge({ source, short = false }: { source: MemberSource; short?: boolean }) {
-  const m = SOURCE_MAP[source] || SOURCE_MAP.local;
-  return <span className={`chip ${m.cls}`} style={{ padding: short ? '1px 5px' : '2px 7px', fontSize: short ? 10 : 10.5 }}>{m.label}</span>;
+export function SourceBadge({ source }: { source: MemberSource; short?: boolean }) {
+  const label = SOURCE_LABEL[source];
+  if (!label) return null;
+  return <span style={{ background: 'transparent', border: 'none', padding: 0, fontSize: 11, color: 'var(--dim)', fontWeight: 400 }}>{label}</span>;
 }
