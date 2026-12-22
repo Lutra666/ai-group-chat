@@ -56,25 +56,31 @@ export function createDialogueManager({ store, orchestrator, broadcast = () => {
   function notifyFinished(session, manual) {
     if (session.finishedNotified) return;
     session.finishedNotified = true;
+    wakeSession(session);
     const { state } = session;
     state.active = false;
     state.paused = false;
     state.currentMemberId = null;
+    if (sessions.get(state.roomId) === session && generations.get(state.roomId) === session.gen) {
+      generations.delete(state.roomId);
+    }
     if (manual) {
-      postSystem(state.roomId, state.channelId, '⏹️ 串聊已被主持人结束');
+      postSystem(state.roomId, state.channelId, '串聊已手动结束（⏹️ 串聊已被主持人结束）');
     } else {
       postSystem(
         state.roomId,
         state.channelId,
-        `🏁 串聊结束｜共完成 ${state.turnsDone} 次发言。你可以继续 @ 某位追问，或把结论转为任务。`,
+        `对话结束（共 ${state.turnsDone} 次发言）｜🏁 串聊结束`,
       );
     }
     broadcastState(state.roomId, state);
   }
 
   function stopSession(session, manual = true) {
-    nextGeneration(session.state.roomId);
+    const { roomId } = session.state;
     wakeSession(session);
+    if (sessions.get(roomId) === session) generations.delete(roomId);
+    session.gen = -1;
     notifyFinished(session, manual);
   }
 
@@ -243,11 +249,11 @@ export function createDialogueManager({ store, orchestrator, broadcast = () => {
       roomId,
       chId,
       normalizedMode === 'debate'
-        ? `⚔️ 观点交锋开始｜议题：${state.topic}｜${names} 轮流交锋，共 ${state.maxRounds} 轮`
-        : `🤝 协同共创开始｜议题：${state.topic}｜${names} 接力推进方案，共 ${state.maxRounds} 轮`,
+        ? `串聊开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮（⚔️ 观点交锋开始）`
+        : `协同讨论开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮`,
     );
     broadcastState(roomId, state);
-    void loop(session);
+    loop(session).catch(() => {});
     return state;
   }
 

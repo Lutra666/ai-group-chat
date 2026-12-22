@@ -94,7 +94,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       roomId: room.id, channelId, authorMemberId: member.id,
       kind: opts.kind || 'chat', title: opts.title || '', content: '正在思考与执行…',
       replyToId: opts.replyToId || null, parentId: opts.parentId || null,
-      metadata: { streaming: true, runId: run.id, triggerType, demo: member.source === 'demo' },
+      metadata: { streaming: true, runId: run.id, triggerType, demo: member.source === 'demo', chainDepth: opts.chainDepth ?? 0 },
     });
     if (placeholder) {
       placeholderMap.set(run.id, placeholder.id);
@@ -154,11 +154,29 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     } catch (e) {
       result = { text: `执行异常：${e.message}`, meta: { ok: false, error: e.message } };
     }
-    if (cancelledRunIds.has(run.id)) {
+    if (cancelledRunIds.has(run.id) || store.getRun(run.id)?.status === 'cancelled' || result?.meta?.cancelled) {
       cancelledRunIds.delete(run.id);
       controllers.delete(run.id);
       const pid = placeholderMap.get(run.id);
       placeholderMap.delete(run.id);
+      const prevRun = store.getRun(run.id);
+      if (prevRun && prevRun.status !== 'cancelled') {
+        const cancelledRun = store.updateRun(run.id, {
+          status: 'cancelled', finishedAt: new Date().toISOString(),
+          error: result?.meta?.error || '已被主持人终止',
+        });
+        broadcast('run.finished', { run: cancelledRun });
+      }
+      if (pid) {
+        const prevMsg = store.getMessage(pid);
+        if (prevMsg?.metadata?.streaming) {
+          const msg = store.updateMessage(pid, {
+            content: '⏹️ 本次执行已被终止',
+            metadata: { ...(prevMsg.metadata || {}), streaming: false, runId: run.id, chainDepth: opts.chainDepth ?? 0, cancelled: true },
+          });
+          broadcast('message.updated', { message: msg, runFinished: true });
+        }
+      }
       store.touchMember(member.id, 'online');
       broadcast('member.updated', { member: store.getMember(member.id) });
       return {
@@ -172,7 +190,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     const text = (result?.text || '').trim() || '（智能体未返回文本内容）';
     const finalMsg = placeholder ? store.updateMessage(placeholder.id, {
       content: text,
-      metadata: { streaming: false, runId: run.id, triggerType, demo: member.source === 'demo', ok: result?.meta?.ok !== false, durationMs: result?.meta?.durationMs || Date.now() - started, taskId: opts.taskId || null },
+      metadata: { streaming: false, runId: run.id, triggerType, demo: member.source === 'demo', chainDepth: opts.chainDepth ?? 0, ok: result?.meta?.ok !== false, durationMs: result?.meta?.durationMs || Date.now() - started, taskId: opts.taskId || null },
     }) : null;
     const finishedRun = store.updateRun(run.id, {
       status: result?.meta?.ok === false ? 'error' : 'done',
@@ -191,6 +209,10 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     const prev = memberChains.get(member.id) || Promise.resolve();
     const next = prev.catch(() => {}).then(() => runMemberInner(member, prompt, opts));
     memberChains.set(member.id, next);
+    const cleanup = () => {
+      if (memberChains.get(member.id) === next) memberChains.delete(member.id);
+    };
+    next.then(cleanup, cleanup);
     return next;
   }
 
@@ -200,10 +222,15 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     const author = message.authorMemberId ? store.getMember(message.authorMemberId) : null;
     const members = store.listMembers(room.id);
     const meta = message.metadata || {};
-    const chainDepth = meta.chainDepth || 0;
+    const rawDepth = Number(meta.chainDepth || 0);
+    const chainDepth = Number.isFinite(rawDepth) ? rawDepth : 0;
 
     if (meta.decompose && (author?.source === 'human' || !author)) {
-      await decomposeGoal(message, author);
+      try {
+        await decomposeGoal(message, author);
+      } catch (e) {
+        logger.error?.('decompose goal error', e);
+      }
       return;
     }
     if (room.mode !== 'focus') return;
@@ -225,29 +252,61 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
   }
 
   async function runTask(taskId) {
-    const task = store.getTask(taskId);
-    if (!task || !task.assigneeMemberId) return null;
-    const member = store.getMember(task.assigneeMemberId);
-    if (!member || member.status === 'offline') return null;
-    store.updateTask(task.id, { status: 'doing' });
-    broadcast('task.updated', { task: store.getTask(task.id) });
-    const prompt = `【分配给你的任务】${task.title}\n【任务说明】${task.description || '请结合群聊上下文完成'}\n请给出结构化、可直接使用的交付结果。完成后我会将结果移入待验收。`;
-    const res = await runMember(member, prompt, {
-      channelId: task.channelId || defaultGroupChannel(task.roomId)?.id,
-      taskId: task.id, sourceMessageId: task.sourceMessageId || null, triggerType: 'task', chainDepth: 0,
-    });
-    if (res) {
+    try {
+      const task = store.getTask(taskId);
+      if (!task || !task.assigneeMemberId) return null;
+      const member = store.getMember(task.assigneeMemberId);
+      if (!member || member.status === 'offline') return null;
+      const chId = task.channelId || defaultGroupChannel(task.roomId)?.id;
+      store.updateTask(task.id, { status: 'doing' });
+      broadcast('task.updated', { task: store.getTask(task.id) });
+      const prompt = `【分配给你的任务】${task.title}\n【任务说明】${task.description || '请结合群聊上下文完成'}\n请给出结构化、可直接使用的交付结果。完成后我会将结果移入待验收。`;
+      const res = await runMember(member, prompt, {
+        channelId: chId,
+        taskId: task.id, sourceMessageId: task.sourceMessageId || null, triggerType: 'task', chainDepth: 0,
+      });
+      const runStatus = res?.run?.id ? store.getRun(res.run.id)?.status : res?.run?.status;
+      const cancelled = !res || res.meta?.cancelled || res.run?.status === 'cancelled' || runStatus === 'cancelled';
+      if (cancelled) {
+        const updated = store.updateTask(task.id, { status: 'todo', result: '' });
+        broadcast('task.updated', { task: updated });
+        return res;
+      }
+      if (res.meta?.ok === false || res.run?.status === 'error') {
+        const updated = store.updateTask(task.id, { status: 'todo', result: '' });
+        broadcast('task.updated', { task: updated });
+        if (chId) {
+          const sys = store.createMessage({
+            roomId: task.roomId, channelId: chId, authorMemberId: null,
+            kind: 'task_event', content: `任务「${task.title}」执行未完成，已退回待办。`,
+            metadata: { taskId: task.id, status: 'todo' },
+          });
+          broadcast('message.created', { message: sys });
+        }
+        return res;
+      }
       const updated = store.updateTask(task.id, { status: 'review', result: res.text });
       broadcast('task.updated', { task: updated });
-      const chId = task.channelId || defaultGroupChannel(task.roomId)?.id;
-      const sys = store.createMessage({
-        roomId: task.roomId, channelId: chId, authorMemberId: null,
-        kind: 'task_event', content: `任务「${task.title}」已由 ${member.name} 执行完成，请验收。`,
-        metadata: { taskId: task.id, status: 'review' },
-      });
-      broadcast('message.created', { message: sys });
+      if (chId) {
+        const sys = store.createMessage({
+          roomId: task.roomId, channelId: chId, authorMemberId: null,
+          kind: 'task_event', content: `任务「${task.title}」已提交结果，请验收。`,
+          metadata: { taskId: task.id, status: 'review' },
+        });
+        broadcast('message.created', { message: sys });
+      }
+      return res;
+    } catch (e) {
+      logger.error?.('runTask error', e);
+      try {
+        const t = store.getTask(taskId);
+        if (t && t.status === 'doing') {
+          const updated = store.updateTask(t.id, { status: 'todo' });
+          broadcast('task.updated', { task: updated });
+        }
+      } catch {}
+      return null;
     }
-    return res;
   }
 
   async function decomposeGoal(message, author) {
@@ -262,18 +321,22 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     ];
     const sys = store.createMessage({
       roomId: message.roomId, channelId: message.channelId, authorMemberId: author?.id || null,
-      kind: 'task_event', content: `🧭 主持人编排已启动：围绕「${goal.slice(0, 40)}」拆解为 ${stages.length} 个子任务并指派负责人。`,
+      kind: 'task_event', content: `已将目标拆解为 ${stages.length} 个子任务并指派负责人：「${goal.slice(0, 40)}」`,
       metadata: { decompose: true },
     });
     broadcast('message.created', { message: sys });
     for (const s of stages) {
-      const task = store.createTask({
-        roomId: message.roomId, channelId: message.channelId, title: s.title,
-        description: `${s.desc}\n\n原始需求（by ${author?.name || '主持人'}）：${goal}`,
-        assigneeMemberId: s.member?.id || null, priority: 'high', sourceMessageId: message.id,
-      });
-      broadcast('task.created', { task });
-      if (s.member) void runTask(task.id);
+      try {
+        const task = store.createTask({
+          roomId: message.roomId, channelId: message.channelId, title: s.title,
+          description: `${s.desc}\n\n原始需求（by ${author?.name || '主持人'}）：${goal}`,
+          assigneeMemberId: s.member?.id || null, priority: 'high', sourceMessageId: message.id,
+        });
+        broadcast('task.created', { task });
+        if (s.member) runTask(task.id).catch(() => {});
+      } catch (e) {
+        logger.error?.('decompose task error', e);
+      }
     }
   }
 
@@ -311,10 +374,18 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     broadcastRt(roomId);
     const sys = store.createMessage({
       roomId, channelId: chId, authorMemberId: null, kind: 'system',
-      content: `🎙️ 圆桌讨论开始｜议题：${state.topic}｜共 ${state.maxRounds} 轮 · ${queue.length} 位智能体参与`,
+      content: `圆桌讨论开始｜议题：${state.topic}｜共 ${state.maxRounds} 轮，${queue.length} 位成员参与`,
     });
     broadcast('message.created', { message: sys });
-    void loopRoundtable(roomId, gen);
+    loopRoundtable(roomId, gen).catch((e) => {
+      logger.error?.('roundtable loop error', e);
+      const st = rtStates.get(roomId);
+      if (st) {
+        st.active = false;
+        st.currentMemberId = null;
+        broadcastRt(roomId);
+      }
+    });
     return state;
   }
 
@@ -335,7 +406,11 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       broadcastRt(roomId);
       if (!member || member.status === 'offline') { state.currentIndex++; continue; }
       const prompt = `【圆桌讨论 · 第 ${state.round}/${state.maxRounds} 轮】\n议题：${state.topic}\n请你基于以上群里的最新发言发表自己的观点，可以赞同、补充或反驳前面的同学，控制在 180 字左右，不要重复别人已经说过的内容。`;
-      await runMember(member, prompt, { channelId: state.channelId, triggerType: 'roundtable', chainDepth: 0 });
+      try {
+        await runMember(member, prompt, { channelId: state.channelId, triggerType: 'roundtable', chainDepth: 0 });
+      } catch (e) {
+        logger.error?.('roundtable member error', e);
+      }
       state.currentIndex++;
       broadcastRt(roomId);
       await sleep(350);
@@ -346,7 +421,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       state.currentMemberId = null;
       broadcastRt(roomId);
       if (state.topic) {
-        const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: `✅ 圆桌讨论已结束｜议题：${state.topic}。以上内容已归档，可随时发起新一轮讨论或转为任务。` });
+        const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: `圆桌讨论已结束｜议题：${state.topic}` });
         broadcast('message.created', { message: sys });
       }
     }
@@ -363,7 +438,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       state.active = false;
       state.currentMemberId = null;
       rtGenerations.set(roomId, (rtGenerations.get(roomId) || 0) + 1);
-      const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: '⏹️ 圆桌讨论已被主持人结束。' });
+      const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: '圆桌讨论已手动结束。' });
       broadcast('message.created', { message: sys });
     }
     broadcastRt(roomId);

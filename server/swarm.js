@@ -49,6 +49,17 @@ export function createSwarmManager({ store, orchestrator, broadcast, invokeDirec
     broadcast('swarm.updated', { swarm });
   }
 
+  function pruneSwarms() {
+    if (swarms.size <= 60) return;
+    const inactive = [...swarms.values()]
+      .filter((s) => s.status !== 'running' && s.status !== 'synthesizing')
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    for (const item of inactive) {
+      if (swarms.size <= 60) break;
+      swarms.delete(item.id);
+    }
+  }
+
   function defaultChannel(roomId) {
     return store.listChannels(roomId).find((c) => c.kind === 'group');
   }
@@ -201,12 +212,13 @@ export function createSwarmManager({ store, orchestrator, broadcast, invokeDirec
       summary: '', createdAt: now(),
     };
     swarms.set(swarm.id, swarm);
+    pruneSwarms();
     emit(swarm);
 
     const group = defaultChannel(roomId);
     const sys = store.createMessage({
       roomId, channelId: group.id, authorMemberId: null, kind: 'system',
-      content: `🐝 蜂群出动（${engine} 引擎${crossReview ? ' · 三阶段互评' : ''}）！目标：「${cleanGoal.slice(0, 50)}」—— ${swarm.bees.map((b) => b.memberName).join('、')} 正在并行作业`,
+      content: `已启动并行协作（${resolved.length} 个角色），完成后自动汇总：「${cleanGoal.slice(0, 50)}」`,
       metadata: { swarmId: swarm.id },
     });
     broadcast('message.created', { message: sys });
@@ -293,7 +305,7 @@ export function createSwarmManager({ store, orchestrator, broadcast, invokeDirec
       emit(swarm);
       const okBees = swarm.bees.filter((b) => b.output && b.status !== 'error');
       const lines = [
-        `# 🐝 蜂群汇总报告`,
+        `# 蜂群汇总报告`,
         `**目标**：${cleanGoal}`,
         `> ${swarm.bees.length} 只智能体并行完成（${okBees.length} 成功），总耗时 ${((Date.now() - startedAt) / 1000).toFixed(1)}s · 参与：${swarm.bees.map((b) => `${b.memberName}（${b.role}）`).join('、')}`,
         '',
