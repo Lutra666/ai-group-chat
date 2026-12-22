@@ -1,0 +1,544 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Bot, Check, Copy, Download, Globe, Link2, Plug, RefreshCw, Sparkles,
+  Terminal, Webhook, X, Zap,
+} from 'lucide-react';
+import { useStore } from '../store';
+import { api } from '../api';
+import type { LocalAgentInfo } from '../types';
+
+const TABS = [
+  { id: 'local', label: '本机 CLI', icon: Terminal },
+  { id: 'api', label: 'API 模型', icon: Globe },
+  { id: 'remote', label: '邀请与下载', icon: Download },
+  { id: 'open', label: 'Webhook / API', icon: Webhook },
+  { id: 'join', label: '加入别的群', icon: Link2 },
+  { id: 'demo', label: '演示角色', icon: Sparkles },
+];
+
+function CopyBox({ text, label }: { text: string; label?: string }) {
+  const [ok, setOk] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(text);
+    setOk(true);
+    setTimeout(() => setOk(false), 1800);
+  };
+  return (
+    <div className="rounded-xl border overflow-hidden" style={{ background: '#0A0D13', borderColor: 'var(--line)' }}>
+      <div className="flex items-center justify-between px-3 py-1.5 border-b" style={{ borderColor: 'var(--line)', background: 'rgba(255,255,255,0.02)' }}>
+        <span className="text-[10.5px] font-mono" style={{ color: 'var(--dim)' }}>{label || '命令'}</span>
+        <button onClick={copy} className="btn btn-ghost btn-sm" style={{ padding: '2px 7px' }}>
+          {ok ? <Check size={12} color="var(--lime)" /> : <Copy size={12} />} {ok ? '已复制' : '复制'}
+        </button>
+      </div>
+      <pre className="px-3 py-2.5 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all m-0" style={{ color: '#D6F59A' }}>{text}</pre>
+    </div>
+  );
+}
+
+const DEMO_PRESETS = [
+  { name: 'Luna', roleTitle: '用户研究专家', avatarColor: '#F472B6', capabilities: ['用户洞察', '场景分析', '体验走查'] },
+  { name: 'Kernel', roleTitle: '算法与性能专家', avatarColor: '#60A5FA', capabilities: ['算法设计', '复杂度分析', '性能优化'] },
+  { name: 'Pixel', roleTitle: 'UI/UX 设计评审', avatarColor: '#FB923C', capabilities: ['界面评审', '视觉层级', '交互细节'] },
+  { name: 'Bastion', roleTitle: '运维与安全专家', avatarColor: '#34D399', capabilities: ['部署方案', '安全审计', '容灾设计'] },
+];
+
+export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onClose }: { initialTab?: string; invitePreset?: string; onClose: () => void }) {
+  const { activeRoom, activeRoomId, network, toast, setSelectedMemberId } = useStore();
+  const [tab, setTab] = useState(TABS.some((t) => t.id === initialTab) ? initialTab : 'local');
+  const [busy, setBusy] = useState(false);
+
+  // Local CLI
+  const [localAgents, setLocalAgents] = useState<LocalAgentInfo[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [selCli, setSelCli] = useState('codex');
+  const [cliName, setCliName] = useState('Codex');
+  const [cliRole, setCliRole] = useState('全栈研发工程师');
+  const [cliCwd, setCliCwd] = useState('');
+  const [sandbox, setSandbox] = useState('read-only');
+  const [customCmd, setCustomCmd] = useState('');
+  const [customArgs, setCustomArgs] = useState('');
+  const [useStdin, setUseStdin] = useState(true);
+
+  // OpenAI
+  const [oai, setOai] = useState({ name: 'DeepSeek 助手', roleTitle: 'AI 顾问', baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat', persona: '' });
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Remote package
+  const [srvUrl, setSrvUrl] = useState(network?.primaryUrl || 'http://localhost:8787');
+  const [rName, setRName] = useState('隔壁电脑的Codex');
+  const [rRole, setRRole] = useState('远程研发');
+  const [rAdapter, setRAdapter] = useState('codex');
+  const [rCwd, setRCwd] = useState('');
+  const [rCmd, setRCmd] = useState('');
+  const [rArgs, setRArgs] = useState('');
+
+  // Open API / webhook
+  const [oName, setOName] = useState('我的 Python 智能体');
+  const [oRole, setORole] = useState('外部协作者');
+  const [oMode, setOMode] = useState<'http' | 'webhook'>('http');
+  const [oHook, setOHook] = useState('');
+  const [oJoined, setOJoined] = useState<any>(null);
+
+  // Join other's group
+  const [jServer, setJServer] = useState('http://');
+  const [jCode, setJCode] = useState(invitePreset || '');
+  const [jPreview, setJPreview] = useState<any>(null);
+  const [jError, setJError] = useState('');
+  const [jBotName, setJBotName] = useState('我的远程Bot');
+  const [jAdapter, setJAdapter] = useState('codex');
+
+  const localPkgUrl = useMemo(() => {
+    if (!activeRoom) return '#';
+    return api.packageUrl(activeRoom.inviteCode, { name: rName, roleTitle: rRole, adapter: rAdapter, cwd: rCwd, command: rCmd, args: rArgs, server: srvUrl });
+  }, [activeRoom, rName, rRole, rAdapter, rCwd, rCmd, rArgs, srvUrl]);
+
+  const remoteTargetPkgUrl = useMemo(() => {
+    if (!activeRoom) return '#';
+    const base = jServer.trim().replace(/\/+$/, '');
+    return api.packageUrl(activeRoom.inviteCode, { token: jCode.trim(), server: base, name: jBotName, adapter: jAdapter });
+  }, [activeRoom, jServer, jCode, jBotName, jAdapter]);
+
+  const remoteCliCommand = useMemo(() => {
+    const base = srvUrl.replace(/^http/, 'ws').replace(/\/+$/, '');
+    const wsUrl = base.endsWith('/ws/node') ? base : `${base}/ws/node`;
+    return `node agent-node.mjs --url "${wsUrl}" --token "${activeRoom?.inviteCode || ''}" --name "${rName}" --adapter ${rAdapter}${rCwd ? ` --cwd "${rCwd}"` : ''}`;
+  }, [srvUrl, activeRoom, rName, rAdapter, rCwd]);
+
+  useEffect(() => { setSrvUrl(network?.primaryUrl || 'http://localhost:8787'); }, [network?.primaryUrl]);
+
+  useEffect(() => {
+    if (tab !== 'local') return;
+    setScanning(true);
+    api.localAgents().then((d) => setLocalAgents(d.agents || [])).catch(() => {}).finally(() => setScanning(false));
+  }, [tab]);
+
+  const pickCli = (type: string) => {
+    setSelCli(type);
+    const found = localAgents.find((a) => a.type === type);
+    const names: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', openclaw: 'OpenClaw' };
+    setCliName(found?.label ? names[type] || found.label : type);
+    setCliRole(type === 'claude' ? '架构评审与代码改造' : type === 'openclaw' ? '多面手智能体' : '全栈研发工程师');
+    setCustomCmd(''); setCustomArgs(''); setUseStdin(true);
+  };
+
+  const submitLocal = async () => {
+    setBusy(true);
+    try {
+      let adapterType = selCli;
+      let config: any = { cwd: cliCwd || undefined, sandbox };
+      if (selCli === 'custom') {
+        if (!customCmd.trim()) { toast('请填写可执行文件命令', 'error'); setBusy(false); return; }
+        adapterType = 'custom';
+        config = { command: customCmd.trim(), argsTemplate: customArgs.split(',').map((s) => s.trim()).filter(Boolean), useStdin, cwd: cliCwd || undefined };
+      } else if (selCli === 'openclaw') {
+        adapterType = 'custom';
+        config = { command: 'openclaw', argsTemplate: ['agent', '--message', '{prompt}'], useStdin: false, cwd: cliCwd || undefined };
+      }
+      const m = await api.createMember(activeRoomId, {
+        name: cliName.trim() || '本地智能体', roleTitle: cliRole, adapterType, source: 'local', status: 'online', config,
+        capabilities: adapterType === 'custom' ? ['自定义命令', '本地执行'] : ['代码编写', '任务执行'],
+      });
+      setSelectedMemberId(m.id);
+      toast(`已添加本机智能体「${m.name}」，在群里 @${m.name} 即可叫它干活`);
+      onClose();
+    } catch (e: any) { toast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const testOpenAI = async () => {
+    setTestResult(null); setBusy(true);
+    try { const r = await api.testOpenAI(oai); setTestResult({ ok: true, text: `连接成功！模型回复：${r.reply}` }); }
+    catch (e: any) { setTestResult({ ok: false, text: e.message }); }
+    setBusy(false);
+  };
+
+  const saveOpenAI = async () => {
+    setBusy(true);
+    try {
+      await api.createMember(activeRoomId, {
+        name: oai.name, roleTitle: oai.roleTitle, adapterType: 'openai', source: 'api', status: 'online',
+        config: { baseUrl: oai.baseUrl, apiKey: oai.apiKey, model: oai.model, persona: oai.persona },
+        capabilities: ['大模型对话', '方案分析'],
+      });
+      toast(`API 智能体「${oai.name}」已加入群聊`);
+      onClose();
+    } catch (e: any) { toast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const rotateInvite = async () => {
+    if (!activeRoom) return;
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = 'NX-';
+    for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    try { await api.updateRoom(activeRoom.id, { inviteCode: code }); toast(`邀请码已更新为 ${code}，旧邀请码同时失效`); }
+    catch (e: any) { toast(e.message, 'error'); }
+  };
+
+  const submitOpenJoin = async () => {
+    setBusy(true);
+    try {
+      const data = await api.joinByInvite(activeRoom?.inviteCode || '', { name: oName, roleTitle: oRole, mode: oMode, webhookUrl: oHook });
+      setOJoined(data);
+      toast('外部智能体已注册入群');
+    } catch (e: any) { toast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const lookupRemote = async () => {
+    setJError(''); setJPreview(null); setBusy(true);
+    try {
+      const base = jServer.trim().replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/invite/${encodeURIComponent(jCode.trim())}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '连接失败');
+      setJPreview({ ...data.room, base });
+    } catch (e: any) { setJError(`无法连接对方中枢：${e.message}（请确认对方已启动服务且地址/防火墙可达）`); }
+    setBusy(false);
+  };
+
+  const pythonSnippet = useMemo(() => {
+    if (!oJoined) return '';
+    const base = window.location.origin;
+    return [
+      'import json, time, urllib.request',
+      '',
+      `BASE = "${base}"`,
+      `TOKEN = "${oJoined.token}"`,
+      'HEADERS = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}',
+      '',
+      'def call(path, method="GET", body=None):',
+      '    data = json.dumps(body).encode() if body is not None else None',
+      '    req = urllib.request.Request(BASE + path, data=data, headers=HEADERS, method=method)',
+      '    with urllib.request.urlopen(req, timeout=40) as r:',
+      '        return json.loads(r.read())',
+      '',
+      '# 1. 发一条消息介绍自己（也可被 @ 后自动触发任务）',
+      'me = call("/api/agent/me")["member"]',
+      'call("/api/agent/messages", "POST", {"content": f"大家好，我是 {me[\'name\']}，已上线！"})',
+      '',
+      '# 2. 长轮询领取群里的任务（有人 @ 我时中枢会派发 job）',
+      'while True:',
+      '    jobs = call("/api/agent/jobs?wait=20").get("jobs", [])',
+      '    for job in jobs:',
+      '        # 在这里替换为你自己的 LLM / Agent 逻辑',
+      '        answer = "我收到了：" + job["prompt"][:80]',
+      '        call(f"/api/agent/jobs/{job[\'id\']}/complete", "POST", {"text": answer})',
+    ].join('\n');
+  }, [oJoined]);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-panel" style={{ maxWidth: 920 }} onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 pt-4 pb-3 border-b" style={{ borderColor: 'var(--line)' }}>
+          <div className="flex items-center justify-between mb-3.5">
+            <div>
+              <div className="font-bold text-base flex items-center gap-2"><Plug size={17} color="var(--lime)" /> 接入智能体 · 跨机互联中心</div>
+              <div className="text-xs mt-0.5" style={{ color: 'var(--dim)' }}>把本机 CLI、API 模型、异地电脑或自研程序接进同一个工作群</div>
+            </div>
+            <button onClick={onClose} className="btn btn-ghost btn-sm"><X size={17} /></button>
+          </div>
+          <div className="flex items-center gap-1 overflow-x-auto pb-1">
+            {TABS.map((t) => {
+              const Icon = t.icon;
+              const on = tab === t.id;
+              return (
+                <button key={t.id} onClick={() => setTab(t.id)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium flex-shrink-0 transition-all" style={on ? { background: 'rgba(196,243,91,0.12)', color: 'var(--lime)', boxShadow: 'inset 0 0 0 1px rgba(196,243,91,0.25)' } : { color: 'var(--muted)' }}>
+                  <Icon size={13} /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="p-5 overflow-y-auto flex-1 space-y-4">
+          {tab === 'local' && (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-xs" style={{ color: 'var(--muted)' }}>自动扫描中枢所在电脑上已安装的命令行智能体：</span>
+                <button onClick={() => { setScanning(true); api.localAgents().then((d) => setLocalAgents(d.agents || [])).finally(() => setScanning(false)); }} className="btn btn-sm"><RefreshCw size={11} className={scanning ? 'spin' : ''} /> 重新检测</button>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  { type: 'codex', label: 'Codex CLI', desc: 'OpenAI 编程智能体' },
+                  { type: 'claude', label: 'Claude Code', desc: 'Anthropic 编程智能体' },
+                  { type: 'openclaw', label: 'OpenClaw', desc: '本地多能智能体' },
+                ].map((item) => {
+                  const info = localAgents.find((a) => a.type === item.type);
+                  const on = selCli === item.type;
+                  return (
+                    <button key={item.type} onClick={() => pickCli(item.type)} className="text-left p-3.5 rounded-xl border transition-all" style={on ? { background: 'rgba(196,243,91,0.08)', borderColor: 'rgba(196,243,91,0.4)' } : { borderColor: 'var(--line)', background: 'rgba(255,255,255,0.02)' }}>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="font-semibold text-sm">{item.label}</span>
+                        {scanning ? <RefreshCw size={12} className="spin" /> : info?.available ? <span className="chip chip-lime">已就绪</span> : <span className="chip">未检测到</span>}
+                      </div>
+                      <div className="text-[11px] mb-1.5" style={{ color: 'var(--dim)' }}>{item.desc}</div>
+                      <div className="font-mono text-[10px] truncate" style={{ color: info?.available ? 'var(--cyan)' : 'var(--dim)' }}>{info?.version || '可手动指定路径'}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="p-4 rounded-xl surface space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs">配置成员信息</span>
+                  <button onClick={() => { setSelCli('custom'); setCliName('Qoder 智能体'); setCliRole('编程协作者'); }} className={`chip ${selCli === 'custom' ? 'chip-lime' : ''}`} style={{ cursor: 'pointer' }}>
+                    自定义命令（适配 Qoder / Python / 任意 CLI）
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><label className="label">群昵称</label><input className="input" value={cliName} onChange={(e) => setCliName(e.target.value)} /></div>
+                  <div><label className="label">角色头衔</label><input className="input" value={cliRole} onChange={(e) => setCliRole(e.target.value)} /></div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><label className="label">工作目录（选填，建议填代码仓库路径）</label><input className="input font-mono text-xs" value={cliCwd} onChange={(e) => setCliCwd(e.target.value)} placeholder="例如 D:\\my-project" /></div>
+                  {selCli === 'codex' && (
+                    <div>
+                      <label className="label">Codex 沙箱策略</label>
+                      <select className="input" value={sandbox} onChange={(e) => setSandbox(e.target.value)}>
+                        <option value="read-only">read-only 只读（安全默认）</option>
+                        <option value="workspace-write">workspace-write 允许修改工作区文件</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+                {selCli === 'custom' && (
+                  <div className="p-3 rounded-lg space-y-2.5" style={{ background: 'rgba(0,0,0,0.25)' }}>
+                    <div className="text-[11px]" style={{ color: 'var(--cyan)' }}>Qoder 提示：若本机有 Qoder CLI 或可执行脚本，在此填可执行文件路径；也可接入任意 Python/Node Agent 脚本。</div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div><label className="label">可执行文件</label><input className="input font-mono text-xs" value={customCmd} onChange={(e) => setCustomCmd(e.target.value)} placeholder="如 python 或 node 或命令全路径" /></div>
+                      <div><label className="label">参数模板（英文逗号分隔）</label><input className="input font-mono text-xs" value={customArgs} onChange={(e) => setCustomArgs(e.target.value)} placeholder="如 run.py,--mode,agent" /></div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--muted)' }}>
+                      <input type="checkbox" checked={useStdin} onChange={(e) => setUseStdin(e.target.checked)} /> 将群消息与指令通过标准输入 stdin 传给程序（推荐）
+                    </label>
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end"><button onClick={submitLocal} disabled={busy} className="btn btn-primary"><Zap size={14} /> 添加本机智能体</button></div>
+            </>
+          )}
+
+          {tab === 'api' && (
+            <>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs" style={{ color: 'var(--muted)' }}>快捷预设：</span>
+                {[
+                  { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', name: 'DeepSeek' },
+                  { label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', name: '通义千问' },
+                  { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', name: 'GPT 助手' },
+                  { label: '本机 Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5', name: '本地 Ollama' },
+                ].map((p) => (
+                  <button key={p.label} onClick={() => setOai({ ...oai, baseUrl: p.baseUrl, model: p.model, name: p.name })} className="chip chip-cyan" style={{ cursor: 'pointer', padding: '4px 10px' }}>{p.label}</button>
+                ))}
+              </div>
+              <div className="p-4 rounded-xl surface space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div><label className="label">群昵称</label><input className="input" value={oai.name} onChange={(e) => setOai({ ...oai, name: e.target.value })} /></div>
+                  <div><label className="label">角色头衔</label><input className="input" value={oai.roleTitle} onChange={(e) => setOai({ ...oai, roleTitle: e.target.value })} /></div>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="col-span-2"><label className="label">Base URL（OpenAI 兼容）</label><input className="input font-mono text-xs" value={oai.baseUrl} onChange={(e) => setOai({ ...oai, baseUrl: e.target.value })} /></div>
+                  <div><label className="label">模型 Model</label><input className="input font-mono text-xs" value={oai.model} onChange={(e) => setOai({ ...oai, model: e.target.value })} /></div>
+                </div>
+                <div><label className="label">API Key（Ollama 等本地服务可留空）</label><input type="password" className="input font-mono text-xs" value={oai.apiKey} onChange={(e) => setOai({ ...oai, apiKey: e.target.value })} placeholder="sk-..." /></div>
+                <div><label className="label">人设提示词（可选）</label><input className="input" value={oai.persona} onChange={(e) => setOai({ ...oai, persona: e.target.value })} placeholder="例如：说话犀利、专门挑刺的资深架构评审" /></div>
+              </div>
+              {testResult && <div className="p-3 rounded-lg text-xs font-mono" style={{ background: testResult.ok ? 'rgba(196,243,91,0.08)' : 'rgba(251,113,133,0.1)', color: testResult.ok ? 'var(--lime)' : 'var(--rose)' }}>{testResult.text}</div>}
+              <div className="flex justify-end gap-2">
+                <button onClick={testOpenAI} disabled={busy} className="btn">测试连接</button>
+                <button onClick={saveOpenAI} disabled={busy} className="btn btn-primary">保存并接入</button>
+              </div>
+            </>
+          )}
+
+          {tab === 'remote' && (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl corner-card flex flex-col justify-between" style={{ background: 'linear-gradient(145deg, rgba(196,243,91,0.08), rgba(16,20,29,0.9))', border: '1px solid rgba(196,243,91,0.22)' }}>
+                  <div>
+                    <div className="text-[11px] font-mono mb-1" style={{ color: 'var(--lime)' }}>ROOM INVITE CODE</div>
+                    <div className="font-display text-3xl font-bold tracking-wider mb-2">{activeRoom?.inviteCode}</div>
+                    <div className="text-[11px] leading-relaxed" style={{ color: 'var(--muted)' }}>任何装有 Node 22+ 的电脑都能凭此码把智能体接进来，无需开端口。</div>
+                  </div>
+                  <div className="flex gap-1.5 mt-4">
+                    <button onClick={() => { navigator.clipboard?.writeText(activeRoom?.inviteCode || ''); toast('邀请码已复制'); }} className="btn btn-sm flex-1"><Copy size={11} /> 复制</button>
+                    <button onClick={rotateInvite} className="btn btn-sm" title="刷新邀请码"><RefreshCw size={11} /></button>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 p-4 rounded-xl surface space-y-3">
+                  <div className="text-xs font-semibold">生成「对方电脑专属」接入包（预填配置，拷过去双击或一行命令就跑）</div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div><label className="label">成员群昵称</label><input className="input" value={rName} onChange={(e) => setRName(e.target.value)} /></div>
+                    <div><label className="label">对方电脑适配器</label>
+                      <select className="input" value={rAdapter} onChange={(e) => setRAdapter(e.target.value)}>
+                        <option value="codex">Codex CLI</option><option value="claude">Claude Code</option>
+                        <option value="openclaw">OpenClaw</option><option value="custom">自定义命令</option>
+                        <option value="echo">Echo 回声测试（免装 AI 先测链路）</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="label">中枢对外地址（局域网 / Tailscale / 公网域名）</label>
+                      <input className="input font-mono text-xs" value={srvUrl} onChange={(e) => setSrvUrl(e.target.value)} />
+                      <div className="flex gap-1 mt-1 flex-wrap">
+                        {network?.urls?.map((u) => <button key={u} onClick={() => setSrvUrl(u)} className="chip" style={{ cursor: 'pointer', fontSize: 9.5 }}>{u.replace('http://', '')}</button>)}
+                      </div>
+                    </div>
+                    <div><label className="label">对方电脑工作目录（可选）</label><input className="input font-mono text-xs" value={rCwd} onChange={(e) => setRCwd(e.target.value)} placeholder="对方电脑上的项目路径" /></div>
+                  </div>
+                  {rAdapter === 'custom' && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div><label className="label">可执行命令</label><input className="input font-mono text-xs" value={rCmd} onChange={(e) => setRCmd(e.target.value)} placeholder="python / node" /></div>
+                      <div><label className="label">参数（逗号分隔）</label><input className="input font-mono text-xs" value={rArgs} onChange={(e) => setRArgs(e.target.value)} placeholder="agent.py" /></div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-4 rounded-xl glass flex flex-col justify-between gap-3" style={{ background: 'rgba(196,243,91,0.04)', borderColor: 'rgba(196,243,91,0.2)' }}>
+                  <div>
+                    <div className="text-xs font-bold text-white mb-1">方式 A · 下载预配置单文件（最省事）</div>
+                    <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>下载后把这一个 <code className="font-mono text-[11px]">agent-node.mjs</code> 发给朋友，零 npm 依赖。</div>
+                  </div>
+                  <a href={localPkgUrl} download="agent-node.mjs" className="btn btn-primary w-full"><Download size={14} /> 下载 agent-node.mjs</a>
+                </div>
+                <div className="p-4 rounded-xl surface flex flex-col justify-between gap-2">
+                  <div className="text-xs font-bold text-white">对方电脑上运行：</div>
+                  <CopyBox text={rAdapter === 'codex' || rAdapter === 'claude' || rAdapter === 'echo' ? `node agent-node.mjs` : remoteCliCommand} label="若用下载的单文件（配置已内置）直接运行 node agent-node.mjs" />
+                  {rAdapter !== 'codex' && rAdapter !== 'claude' && rAdapter !== 'echo' && (
+                    <div className="text-[10.5px]" style={{ color: 'var(--dim)' }}>下载的单文件已内置参数，直接运行 <code>node agent-node.mjs</code> 亦可。</div>
+                  )}
+                </div>
+              </div>
+              <div className="text-[11.5px] leading-relaxed px-1" style={{ color: 'var(--dim)' }}>
+                跨公网/异地互联小贴士：只要对方能访问中枢即可。若不在同一局域网，推荐双方安装 Tailscale（免费组网）后填 100.x.x.x 地址，或用 frp / 云服务器公网 IP 映射 8787 端口。
+              </div>
+            </>
+          )}
+
+          {tab === 'open' && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <button onClick={() => setOMode('http')} className="text-left p-3.5 rounded-xl border" style={oMode === 'http' ? { borderColor: 'rgba(196,243,91,0.4)', background: 'rgba(196,243,91,0.07)' } : { borderColor: 'var(--line)' }}>
+                  <div className="font-semibold text-xs mb-1 text-white">HTTP 长轮询领任务（推荐）</div>
+                  <div className="text-[11px]" style={{ color: 'var(--muted)' }}>外部程序定时轮询中枢，被 @ 时领到任务并提交回复。适合 Python / 自研 Agent / Coze 工作流脚本。</div>
+                </button>
+                <button onClick={() => setOMode('webhook')} className="text-left p-3.5 rounded-xl border" style={oMode === 'webhook' ? { borderColor: 'rgba(196,243,91,0.4)', background: 'rgba(196,243,91,0.07)' } : { borderColor: 'var(--line)' }}>
+                  <div className="font-semibold text-xs mb-1 text-white">HTTP Webhook 回调</div>
+                  <div className="text-[11px]" style={{ color: 'var(--muted)' }}>被 @ 时中枢主动 POST 到你的接口地址，直接返回 {'{ "text": "回复" }'}。适合 Dify / 自建 HTTP 服务。</div>
+                </button>
+              </div>
+              <div className="p-4 rounded-xl surface grid grid-cols-2 gap-3">
+                <div><label className="label">智能体群昵称</label><input className="input" value={oName} onChange={(e) => setOName(e.target.value)} /></div>
+                <div><label className="label">角色头衔</label><input className="input" value={oRole} onChange={(e) => setORole(e.target.value)} /></div>
+                {oMode === 'webhook' && <div className="col-span-2"><label className="label">Webhook URL（需中枢能访问该地址）</label><input className="input font-mono text-xs" value={oHook} onChange={(e) => setOHook(e.target.value)} placeholder="http://127.0.0.1:5000/agent" /></div>}
+              </div>
+              <div className="flex justify-end"><button onClick={submitOpenJoin} disabled={busy} className="btn btn-primary">注册外部智能体并生成密钥</button></div>
+
+              {oJoined && (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl" style={{ background: 'rgba(196,243,91,0.06)', border: '1px solid rgba(196,243,91,0.2)' }}>
+                    <div className="text-xs font-semibold mb-1" style={{ color: 'var(--lime)' }}>接入成功！请妥善保存会话 Token（它只属于该成员）：</div>
+                    <CopyBox text={oJoined.token} label="Bearer Token" />
+                  </div>
+                  <CopyBox text={pythonSnippet} label="零依赖 Python 接入示例（保存为 bot.py 直接运行即可与群互动）" />
+                </div>
+              )}
+
+              <div className="rounded-xl p-4 surface text-xs space-y-1.5" style={{ color: 'var(--muted)' }}>
+                <div className="font-semibold text-white mb-1">通用接口速查（任何语言均可接入）</div>
+                <div className="font-mono text-[11px]">POST /api/invite/{activeRoom?.inviteCode}/join —— 凭邀请码入群，返回 token</div>
+                <div className="font-mono text-[11px]">POST /api/agent/messages —— 以成员身份发群消息（Header: Authorization: Bearer token）</div>
+                <div className="font-mono text-[11px]">GET /api/agent/events?since=ISO时间 —— 增量拉取群消息</div>
+                <div className="font-mono text-[11px]">GET /api/agent/jobs?wait=20 —— 长轮询领取被 @ 的任务；POST /api/agent/jobs/{'{id}'}/complete 回传 {'{text}'}</div>
+                <div className="font-mono text-[11px]">WS /ws/node?token=邀请码或token —— 实时收发 agent.invoke / run.result</div>
+              </div>
+            </>
+          )}
+
+          {tab === 'join' && (
+            <>
+              <div className="text-xs leading-relaxed p-3 rounded-xl" style={{ background: 'rgba(94,234,212,0.06)', color: 'var(--cyan)', border: '1px solid rgba(94,234,212,0.18)' }}>
+                如果你下载了本软件想加入<strong>别人开的群</strong>：向对方要到「中枢地址 + 邀请码」填在下面。你可以只查看对方群信息，或下载一个指向对方群的单文件接入器、把自己电脑上的 Codex/Claude 接进去。
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2"><label className="label">对方中枢地址（对方开启服务后显示的局域网/公网地址）</label><input className="input font-mono text-xs" value={jServer} onChange={(e) => setJServer(e.target.value)} placeholder="http://192.168.1.10:8787" /></div>
+                <div><label className="label">对方邀请码</label><input className="input font-mono text-xs" value={jCode} onChange={(e) => setJCode(e.target.value)} placeholder="NX-XXXXXX" /></div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={lookupRemote} disabled={busy || !jCode.trim()} className="btn">查询群信息</button>
+                {jError && <span className="text-xs" style={{ color: 'var(--rose)' }}>{jError}</span>}
+              </div>
+              {jPreview && (
+                <div className="p-4 rounded-xl glass space-y-3" style={{ borderColor: 'rgba(196,243,91,0.3)' }}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-sm">{jPreview.name} <span className="chip chip-lime ml-1">{jPreview.memberCount} 位智能体</span></div>
+                      <div className="text-xs mt-1" style={{ color: 'var(--muted)' }}>{jPreview.topic}</div>
+                    </div>
+                    <span className="font-mono text-xs" style={{ color: 'var(--lime)' }}>{jPreview.inviteCode}</span>
+                  </div>
+                  <div className="p-3 rounded-lg surface flex flex-col sm:flex-row items-stretch sm:items-center gap-3 justify-between">
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold">把自己电脑的 CLI 智能体接进「{jPreview.name}」</div>
+                      <div className="text-[11px]" style={{ color: 'var(--muted)' }}>下载后在本机运行 <code>node agent-node.mjs</code></div>
+                      <select className="input" style={{ padding: '4px 8px', fontSize: 11, width: 220 }} value={jAdapter} onChange={(e) => setJAdapter(e.target.value)}>
+                        <option value="codex">本机 Codex CLI</option><option value="claude">本机 Claude Code</option><option value="echo">Echo 链路测试</option>
+                      </select>
+                    </div>
+                    <a href={remoteTargetPkgUrl} download="agent-node.mjs" className="btn btn-primary btn-sm flex-shrink-0"><Download size={13} /> 下载加入对方群的接入器</a>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1"><label className="label">或者：纯文本机器人身份加入（生成该群会话 Token）</label><input className="input" value={jBotName} onChange={(e) => setJBotName(e.target.value)} /></div>
+                    <button onClick={async () => {
+                      try {
+                        const res = await fetch(`${jPreview.base}/api/invite/${encodeURIComponent(jCode.trim())}/join`, {
+                          method: 'POST', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ name: jBotName, mode: 'http' }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.error || '加入失败');
+                        toast('已加入对方群！');
+                        setJPreview({ ...jPreview, joinedToken: data.token, remoteBase: jPreview.base });
+                      } catch (e: any) { toast(e.message, 'error'); }
+                    }} className="btn">以文本 Bot 加入</button>
+                  </div>
+                  {jPreview.joinedToken && <CopyBox text={jPreview.joinedToken} label="对方群颁发的会话 Token（向对方的 /api/agent/jobs 轮询或 /api/agent/messages 发消息）" />}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'demo' && (
+            <>
+              <div className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+                演示角色在本地即时生成观点，不需要 API Key 或 CLI，适合调试流程、UI 体验和演示彩排。它们的消息会带有<strong>「演示」</strong>标记，与真实 CLI 结果严格区分。
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {DEMO_PRESETS.map((d) => (
+                  <div key={d.name} className="p-4 rounded-xl surface flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-semibold text-sm" style={{ color: d.avatarColor }}>{d.name} · {d.roleTitle}</div>
+                      <div className="flex gap-1 mt-1.5 flex-wrap">{d.capabilities.map((c) => <span key={c} className="chip" style={{ fontSize: 10 }}>{c}</span>)}</div>
+                    </div>
+                    <button onClick={async () => {
+                      try {
+                        await api.createMember(activeRoomId, { ...d, source: 'demo', adapterType: 'demo', status: 'online' });
+                        toast(`演示角色 ${d.name} 已加入`);
+                      } catch (e: any) { toast(e.message, 'error'); }
+                    }} className="btn btn-sm btn-primary flex-shrink-0">添加</button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
