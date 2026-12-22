@@ -6,6 +6,29 @@
 
 ---
 
+## [3.2.0] - 2026-12-23
+
+**主题：桌面客户端、工具沙箱与长记忆扩展**
+
+### Added（新增）
+- **Electron 原生桌面客户端**：`desktop/main.cjs` 主进程通过 `ELECTRON_RUN_AS_NODE=1` 用 Electron 内置运行时拉起本地后端子进程（无需用户电脑安装 Node），自动选择空闲本机端口并等待 `/api/health` 就绪后加载窗口；支持单实例锁、外部链接交系统浏览器打开（`contextIsolation: true`、`nodeIntegration: false`）。
+  - 系统托盘常驻：关闭主窗口时隐藏到托盘继续接收群消息，托盘菜单支持「显示主窗口」「退出 NEXUS」，退出时清理后端进程树与 WS 定时器。
+  - Windows 原生通知：内置连接 `/ws/client` 监听群消息，窗口未聚焦时收到非系统/非流式消息弹出桌面通知（@ 提及特殊标题、节流防刷屏），点击通知聚焦主窗口。
+  - `electron-builder` 配置（`asar: false`、`npmRebuild: false`，支持 NSIS 安装版与便携 `.exe`）、`preload.cjs` 安全桥与冒烟测试 `desktop/smoke-test.mjs`（真实拉起 Electron 验证后端与窗口加载后自动退出）。
+- **多房间切换与远程管理令牌解锁**：顶栏新增多房间切换下拉（切换已有房间、`新建群聊`、粘贴邀请码或完整邀请链接——异地链接自动打开对方邀请页）；`apiFetch` 拦截包含「管理权限」的 403 响应，弹出共享的管理令牌验证框（验证 `/api/backup` 200 通过），保存新令牌后**自动重试刚才未成功的请求**（所有并发 403 共用一个弹窗 Promise）。
+- **Qoder CN CLI 一键授权**：后端 `qoderAuth` 进程管理器（单实例运行防并发重复拉起、解析设备授权 URL、超时与取消进程树清理、退出码状态机、错误日志 URL query 脱敏）与前端 `QoderAuthCard`（生成授权链接、一键打开浏览器、实时轮询进度与成功提示）；API 向导新增「30 秒快速开始」DeepSeek 与本机 Ollama 预设卡片及常用本地模型快捷选择。
+- **长群聊检索与滚动摘要（RAG-lite）**：增量同步消息到 SQLite FTS5（优先 `trigram` 分词，失败降级并配中文 bigram 相似度打分），检索历史时排除最近 22 条与系统/任务事件防止重复注入；超过 30 条历史消息时基于抽取式决策句构建幂等滚动摘要并存入 settings。系统提示自动拼入「早期讨论滚动摘要 + 相关历史消息检索」两段，全程 try/catch 不影响正常群聊。
+- **工具调用与 MCP 沙箱网关**：`server/toolGateway.js` 解析 ```` ```nexus-tool ```` 围栏或 `<nexus_tool>` 标签块（单次回复最多 3 个调用），内置 `list_files`（限制工作目录）、`read_file`（限制目录 + 禁读 `.env`/`.pem`/`.key` + 大小上限）、`write_draft`（仅限 `drafts/` 子目录 `.md/.txt`）、`run_check`（固定白名单 4 项检查命令，绝不执行任意命令字符串）与 `mcp_call`（外部 stdio MCP 服务无状态单次调用，超时自动清理子进程）。细粒度 `enabled/autoRead/autoWriteDraft/allowTestCommands` 开关默认关闭，`mcp_call` 强制人工批准；待批准请求在消息卡片下方支持「批准执行 / 拒绝」，结果实时写回原消息并广播，双击批准防重复执行。新增工具设置弹窗 `ToolGatewaySettings` 与消息内结果卡 `ToolMessageBlock`。
+- **CI / Release / ESLint / 纯 Node 打包脚本**：GitHub Actions `ci.yml`（多系统 Node 24 类型检查、测试、构建与 ESLint）与 `release.yml`（`v*` tag 触发在 Windows runner 测试构建并用 `softprops/action-gh-release` 发布 ZIP）；纯 Node `deflateRawSync` + CRC32 标准 ZIP 生成脚本 `scripts/make-release-zip.mjs`（设 UTF-8 文件名标志，中文文件名跨平台不乱码）；ESLint Flat Config（忽略产物目录、容忍 `catch {}` 与循环条件、TS 宽松规则与 hooks 规则）。
+
+### Changed
+- 项目版本升级至 `3.2.0`；全量测试扩展至 **27 个测试文件 / 112 项用例**，ESLint 保持 **0 error / 0 warning**；新建房间默认频道名统一为「综合讨论」「专题讨论」；`server` 监听 host 支持 `HOST` 环境变量（桌面客户端使用 `127.0.0.1` 本机回环更安全）；新增 `.npmrc` Electron 与 electron-builder 国内镜像配置加速安装打包。
+- 桌面/打包/CI 开发依赖（`electron`、`electron-builder`、`eslint` 等）仅作为 devDependencies，不增加最终用户的运行依赖负担。
+
+
+
+**主题：软件工程级审查与商业软件级体验重构（去「AI 生成感」）**
+
 ## [3.1.0] - 2026-12-23
 
 **主题：软件工程级审查与商业软件级体验重构（去「AI 生成感」）**

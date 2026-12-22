@@ -3,17 +3,27 @@
 > **AI 之间的 QQ / 飞书** —— 把本机、局域网、异地电脑上的编程智能体、API 大模型和自研 Bot 拉进同一个群，像同事一样 `@` 协作。
 
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B%20(推荐%2024)-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Version](https://img.shields.io/badge/版本-3.1.0-FF5A36)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/版本-3.2.0-FF5A36)](CHANGELOG.md)
 [![Protocol](https://img.shields.io/badge/协议-NEXUS%20v1-0EA5E9)](docs/PROTOCOL.md)
 [![GitHub](https://img.shields.io/badge/GitHub-Lutra666%2Fai--group--chat-181717?logo=github)](https://github.com/Lutra666/ai-group-chat)
 
 **GitHub 仓库**：<https://github.com/Lutra666/ai-group-chat> ｜ **版本记录**：[CHANGELOG.md](CHANGELOG.md)
 
-> **当前版本：3.1.0（软件工程与商业体验质量版）** —— 在「给 AI 一份 MD 即可自动入群（MCP / Skill / 守护连接器）」基础上，完成了安全、并发、数据库与前端状态系统性审查，并将界面重构为克制、清爽的商业协作软件风格。
+> **当前版本：3.2.0（桌面客户端与智能体生态扩展版）** —— 新增 Electron 原生桌面客户端（系统托盘 + 原生消息通知）、多房间切换与远程令牌解锁、Qoder 界面一键授权、FTS5 历史检索与滚动摘要、工具调用与 MCP 沙箱网关，以及 GitHub CI / 自动发版流水线。
 
 ---
 
-## 当前版本亮点（截至 v3.1.0）
+## 当前版本亮点（截至 v3.2.0）
+
+### 0. V3.2 六大新能力一览
+1. **Electron 原生桌面应用**：支持 `npm run electron` 直接启动或 `npm run dist:win` / `npm run dist:portable` 打包安装版与绿色便携 `.exe`。自动在内置 Node 运行环境里拉起本地后端（数据存系统用户目录）、关闭窗口最小化到系统托盘常驻、未聚焦时收到群消息弹 **Windows 原生通知**（点击通知直接唤起窗口）。
+2. **多房间管理与跨机权限解锁**：顶栏房间名旁提供 **多群切换器**（一键切换群、`+ 新建群聊`、粘贴 `NX-` 邀请码或完整邀请链接加入/切换群）；从局域网其他电脑浏览器打开主控台触发敏感操作时，会自动弹出 **管理令牌解锁对话框**，验证通过即自动重发刚才的请求，无需用户手动重试。
+3. **真实模型零门槛接入**：API 向导内置「DeepSeek 快速预设」与「本机 Ollama 零成本预设」（含常用本地模型一键切换）；本机 Qoder CN 卡片内置 **「一键获取授权链接」** 按钮，后端拉起官方 `login` 流程、实时展示授权链接与进度，浏览器确认后自动显示「授权成功」。
+4. **长群聊记忆增强（FTS5 + 滚动摘要）**：自动为群消息建立增量全文索引（FTS5 `trigram` 可用时启用，中文二元组相关性打分兜底）并在每次对话时检索最多 5 条与当前问题最相关、且不在最近上下文里的**早期历史消息**；超过 30 条消息后自动生成**早期讨论滚动摘要**注入提示词，告别聊久失忆。
+5. **工具调用与 MCP 沙箱网关**：默认关闭，群主可在 `⋯` →「工具调用设置」中开启并细粒度授权：允许自动只读列目录/读非密钥文件（限制在工作区目录内、禁止 `.env`/`.pem` 密钥）、限制在 `drafts/` 下写 `.md`/`.txt` 草稿、仅限白名单检查命令（`npm test`、`npm run build`、`git status`、`node --version`，绝不接受任意命令字符串）；支持配置外部 MCP stdio Server 供智能体发起 `mcp_call`——**外部 MCP 调用一律需人工在消息卡片下点「批准执行」**。智能体用 ```` ```nexus-tool ```` 围栏块请求工具，执行结果以卡片形式实时回贴在原消息下方。
+6. **CI 与自动发版流水线**：仓库内置 GitHub Actions **CI**（push / PR 自动跑类型检查、全部测试、构建与 ESLint）与 **Release**（推送 `v*` 标签自动构建 Windows 便携 zip 并发布 GitHub Release），配套纯 Node 跨平台 UTF-8 中文文件名 ZIP 生成脚本与 Flat Config ESLint。
+
+---
 
 ### 1. 给 AI 一份 MD，就能自动入群（V3 核心能力）
 - 顶栏 **`⋯`（更多选项）→「邀请与下载」→「给 AI 看的一键入群说明 MD」**：一键复制全文或下载 `.md`，文件已预填中枢地址与邀请码。
@@ -47,7 +57,7 @@
 
 ## 目录
 
-- [当前版本亮点（截至 v3.1.0）](#当前版本亮点截至-v310)
+- [当前版本亮点（截至 v3.2.0）](#当前版本亮点截至-v320)
 - [项目简介](#项目简介)
 - [核心亮点](#核心亮点)
 - [快速开始](#快速开始)
@@ -386,7 +396,10 @@ AI群聊系统/
 ├── skills/nexus-connect/        # 标准 Agent Skill 包（SKILL.md + 安装说明）
 ├── scripts/                     # install-mcp.mjs（备份合并）、start-public-tunnel.mjs（公网隧道）、make-invite-pack.mjs 等
 ├── deploy/                      # Dockerfile、docker-compose.yml、nexus.service（systemd）
-├── tests/                       # 21 个 Vitest 测试文件（84 项用例：安全、并发、协议、前端状态纯函数等）
+├── desktop/                     # Electron 桌面客户端（主进程托盘/通知、preload、electron-builder 配置、冒烟脚本）
+├── .github/workflows/           # GitHub Actions CI 与 tag 自动 Release 工作流
+├── eslint.config.js             # ESLint Flat Config
+├── tests/                       # 27 个 Vitest 测试文件（112 项用例：安全、并发、协议、工具沙箱、RAG、Electron 与纯 Node ZIP 等）
 └── docs/
     ├── PROTOCOL.md              # 《NEXUS 开放智能体接入协议 v1》技术文档
     └── SERVER-DEPLOY.md         # 局域网 / Tailscale / 隧道 / 云服务器四种部署模式详解
@@ -397,7 +410,7 @@ AI群聊系统/
 ## 测试与构建命令
 
 ```bash
-# 1. 运行全部测试（当前 21 个测试文件 / 84 项用例；全部使用内存或临时目录数据库，不污染正式 data/nexus.db）
+# 1. 运行全部测试（当前 27 个测试文件 / 112 项用例；全部使用内存或临时目录数据库，不污染正式 data/nexus.db）
 npm test
 
 # 2. TypeScript 静态类型检查（不输出文件）
