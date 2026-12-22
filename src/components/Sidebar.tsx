@@ -1,14 +1,79 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, Bot, Hash, MessageSquare, Plus, Radio, Users, X, Check } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Bot, Hash, MessageSquare, Plus, Radio, Swords, Users, X, Check } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { Avatar, SourceBadge } from './Avatar';
 
+const LAST_READ_KEY = 'nexus:channel-last-read';
+
+function loadLastRead(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LAST_READ_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLastRead(map: Record<string, string>) {
+  try {
+    localStorage.setItem(LAST_READ_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota / permission errors
+  }
+}
+
 export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void }) {
-  const { activeRoom, activeRoomId, channels, members, view, activeChannelId, selectedMemberId, selectChannel, setView, setSelectedMemberId, toast } = useStore();
+  const { activeRoom, activeRoomId, channels, members, messages, view, activeChannelId, selectedMemberId, selectChannel, setView, setSelectedMemberId, toast } = useStore();
   const [addingKind, setAddingKind] = useState<'group' | 'forum' | null>(null);
   const [newName, setNewName] = useState('');
   const [showAllMembers, setShowAllMembers] = useState(false);
+  const [lastRead, setLastRead] = useState<Record<string, string>>(loadLastRead);
+
+  const latestByChannel = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of messages) {
+      if (!m.channelId) continue;
+      if (!map[m.channelId] || m.createdAt > map[m.channelId]) map[m.channelId] = m.createdAt;
+    }
+    return map;
+  }, [messages]);
+
+  // Sync read baseline: initialize unseen channels to their latest known message (avoid old-message unread explosion),
+  // and advance the currently viewed channel to its newest message.
+  useEffect(() => {
+    const activeCh = channels.find((c) => c.id === activeChannelId);
+    const viewingActive = !!activeCh && ((view === 'forum' && activeCh.kind === 'forum') || (view === 'chat' && activeCh.kind === 'group'));
+    setLastRead((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const cid of Object.keys(latestByChannel)) {
+        const latest = latestByChannel[cid];
+        if (!(cid in next)) {
+          next[cid] = latest;
+          changed = true;
+        } else if (viewingActive && activeChannelId && next[cid] !== latest && latest > next[cid]) {
+          next[cid] = latest;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      saveLastRead(next);
+      return next;
+    });
+  }, [activeChannelId, view, messages, channels, latestByChannel]);
+
+  const markChannelRead = (channelId: string) => {
+    const target = latestByChannel[channelId] || new Date().toISOString();
+    setLastRead((prev) => {
+      if (prev[channelId] && prev[channelId] >= target) return prev;
+      const next = { ...prev, [channelId]: target };
+      saveLastRead(next);
+      return next;
+    });
+  };
 
   const groups = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'group'), [channels, activeRoomId]);
   const forums = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum'), [channels, activeRoomId]);
@@ -26,24 +91,57 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
     } catch (e: any) { toast(e.message, 'error'); }
   };
 
+  const unreadCountFor = (channelId: string) => {
+    const baseline = lastRead[channelId];
+    if (!baseline) return 0;
+    let count = 0;
+    for (const m of messages) {
+      if (m.channelId !== channelId) continue;
+      if (m.kind === 'system' || m.metadata?.streaming) continue;
+      if (m.createdAt > baseline) count++;
+    }
+    return count;
+  };
+
   const channelItem = (ch: { id: string; name: string; kind: string }) => {
     const isActive = activeChannelId === ch.id && (view === 'forum' ? ch.kind === 'forum' : view === 'chat' && ch.kind === 'group');
+    const unread = isActive ? 0 : unreadCountFor(ch.id);
     return (
       <button
         key={ch.id}
-        onClick={() => { selectChannel(ch.id, ch.kind as 'group' | 'forum'); setView(ch.kind === 'forum' ? 'forum' : 'chat'); }}
+        onClick={() => { markChannelRead(ch.id); selectChannel(ch.id, ch.kind as 'group' | 'forum'); setView(ch.kind === 'forum' ? 'forum' : 'chat'); }}
         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[13px] transition-all min-w-0 overflow-hidden"
         style={{
           background: isActive ? 'var(--accent-soft)' : 'transparent',
           color: isActive ? 'var(--accent)' : 'var(--muted)',
           boxShadow: isActive ? 'inset 2px 0 0 var(--accent)' : 'none',
-          fontWeight: isActive ? 600 : 400,
+          fontWeight: isActive || unread > 0 ? 600 : 400,
         }}
         onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = 'var(--card-hover)'; }}
         onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
       >
         {ch.kind === 'forum' ? <BookOpen size={14} className="flex-shrink-0" opacity={0.85} /> : <Hash size={14} className="flex-shrink-0" opacity={0.85} />}
         <span className="truncate flex-1 min-w-0">{ch.name}</span>
+        {unread > 0 && (
+          <span
+            className="flex-shrink-0"
+            style={{
+              minWidth: 20,
+              height: 18,
+              borderRadius: 999,
+              fontSize: 10.5,
+              fontWeight: 700,
+              background: 'var(--accent)',
+              color: 'var(--on-accent)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '0 5px',
+            }}
+          >
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
       </button>
     );
   };
@@ -133,6 +231,14 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
 
       {/* Invite footer */}
       <div className="p-3 border-t" style={{ borderColor: 'var(--line)' }}>
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-dialogue'))}
+          className="btn btn-sm w-full mb-2 flex items-center justify-center gap-1.5"
+          style={{ background: 'var(--card)', borderColor: 'var(--line)', color: 'var(--accent)' }}
+          title="开启双智能体串聊"
+        >
+          <Swords size={13} /> 双智能体串聊
+        </button>
         <div className="card-elev p-3" style={{ border: '1px solid var(--line)', background: 'var(--card)' }}>
           <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
             <span className="text-[11px] font-medium flex items-center gap-1.5 min-w-0 truncate" style={{ color: 'var(--accent)' }}><Radio size={12} className="flex-shrink-0" /> 邀请异地智能体</span>
