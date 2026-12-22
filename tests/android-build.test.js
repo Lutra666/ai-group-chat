@@ -1,0 +1,131 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+const TEST_TIMEOUT = 90000;
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const androidDir = path.join(repoRoot, 'android');
+const manifestPath = path.join(androidDir, 'AndroidManifest.xml');
+const mainJavaPath = path.join(androidDir, 'src', 'com', 'nexus', 'companion', 'MainActivity.java');
+const bridgeJavaPath = path.join(androidDir, 'src', 'com', 'nexus', 'companion', 'NativeBridge.java');
+const pairHtmlPath = path.join(androidDir, 'assets', 'pair.html');
+const apkPath = path.join(androidDir, 'dist', 'NEXUS-Android-v1.0.apk');
+
+const buildToolsDir = path.join(process.env.ANDROID_SDK_ROOT || 'C:\\Android', 'build-tools', '35.0.0');
+const aapt2 = path.join(buildToolsDir, 'aapt2.exe');
+const zipalign = path.join(buildToolsDir, 'zipalign.exe');
+const apksignerJar = path.join(buildToolsDir, 'lib', 'apksigner.jar');
+const javaExe = 'C:\\Users\\24624\\AppData\\Local\\Programs\\PyCharm\\jbr\\bin\\java.exe';
+
+function runChecked(exe, args) {
+  const res = spawnSync(exe, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+  expect(
+    res.status,
+    `${exe} ${args.join(' ')}\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`,
+  ).toBe(0);
+  return (res.stdout || '') + (res.stderr || '');
+}
+
+beforeAll(() => {
+  if (!fs.existsSync(apkPath)) {
+    const build = spawnSync(process.execPath, ['scripts/build-android.mjs'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 85000,
+      windowsHide: true,
+    });
+    expect(build.status, `build-android.mjs 失败:\n${build.stdout}\n${build.stderr}`).toBe(0);
+  }
+}, TEST_TIMEOUT);
+
+describe('Android Manifest 与源码静态契约', () => {
+  it('manifest 声明包名、权限、明文 HTTP 与入口 Activity', () => {
+    const xml = fs.readFileSync(manifestPath, 'utf8');
+    expect(xml).toContain('package="com.nexus.companion"');
+    expect(xml).toContain('android:versionCode="1"');
+    expect(xml).toContain('android:versionName="1.0.0"');
+    expect(xml).toContain('android:minSdkVersion="24"');
+    expect(xml).toContain('android:targetSdkVersion="35"');
+    for (const perm of [
+      'android.permission.INTERNET',
+      'android.permission.ACCESS_NETWORK_STATE',
+      'android.permission.CHANGE_WIFI_MULTICAST_STATE',
+      'android.permission.CAMERA',
+    ]) {
+      expect(xml).toContain(`android:name="${perm}"`);
+    }
+    expect(xml).toContain('android:usesCleartextTraffic="true"');
+    expect(xml).toContain('android:hardwareAccelerated="true"');
+    expect(xml).toContain('android:icon="@drawable/ic_launcher"');
+    expect(xml).toContain('android:configChanges="orientation|screenSize|keyboardHidden"');
+    expect(xml).toContain('android:name="android.intent.action.MAIN"');
+    expect(xml).toContain('android:name="android.intent.category.LAUNCHER"');
+    expect(fs.existsSync(path.join(androidDir, 'res', 'drawable', 'ic_launcher.png'))).toBe(true);
+  });
+
+  it('Java 源码实现原生桥接、UDP 47888 发现协议与摄像头授权', () => {
+    const mainJava = fs.readFileSync(mainJavaPath, 'utf8');
+    const bridgeJava = fs.readFileSync(bridgeJavaPath, 'utf8');
+    expect(mainJava).toContain('addJavascriptInterface(nativeBridge, "AndroidBridge")');
+    expect(mainJava).toContain('RESOURCE_VIDEO_CAPTURE');
+    expect(mainJava).toContain('onPermissionRequest');
+    expect(bridgeJava).toContain('47888');
+    expect(bridgeJava).toContain('255.255.255.255');
+    expect(bridgeJava).toContain('NEXUS_DISCOVER_V1');
+    expect(bridgeJava).toContain('window.onNexusDiscovered');
+    expect(bridgeJava).toContain('http://10.69.211.228:8787');
+    expect(bridgeJava).toContain('"nexus_prefs"');
+    expect(bridgeJava).toContain('"server_url"');
+    const publicMethods = [...bridgeJava.matchAll(/@JavascriptInterface\s+public\s+\w+\s+(\w+)\s*\(/g)].map((m) => m[1]);
+    for (const method of ['getSavedUrl', 'connect', 'openGuestPage', 'showPairScreen', 'startDiscovery', 'toast']) {
+      expect(publicMethods).toContain(method);
+    }
+  });
+
+  it('内置配对页包含自动发现、扫码 BarcodeDetector 与手动输入', () => {
+    const html = fs.readFileSync(pairHtmlPath, 'utf8');
+    expect(html).toContain('AndroidBridge.startDiscovery()');
+    expect(html).toContain('window.onNexusDiscovered');
+    expect(html).toContain('window.openScanner');
+    expect(html).toContain('BarcodeDetector');
+    expect(html).toContain('getUserMedia');
+    expect(html).toContain('AndroidBridge.connect(origin)');
+    expect(html).toContain('AndroidBridge.getSavedUrl()');
+    expect(html).toContain('#FF5A36');
+  });
+});
+
+describe('真实构建产物 APK 校验', () => {
+  it('APK 存在、ZIP 魔数 PK\\x03\\x04 正确且大小 > 30KB', () => {
+    expect(fs.existsSync(apkPath)).toBe(true);
+    const buf = fs.readFileSync(apkPath);
+    expect(buf[0]).toBe(0x50);
+    expect(buf[1]).toBe(0x4b);
+    expect(buf[2]).toBe(0x03);
+    expect(buf[3]).toBe(0x04);
+    expect(buf.length).toBeGreaterThan(30 * 1024);
+  });
+
+  it('aapt2 badging 包含包名、SDK 版本与入口 MainActivity', () => {
+    const badging = runChecked(aapt2, ['dump', 'badging', apkPath]);
+    expect(badging).toContain("package: name='com.nexus.companion'");
+    expect(badging).toContain("minSdkVersion:'24'");
+    expect(badging).toContain("targetSdkVersion:'35'");
+    expect(badging).toContain("launchable-activity: name='com.nexus.companion.MainActivity'");
+  });
+
+  it('编译后的二进制 Manifest 开启 usesCleartextTraffic', () => {
+    const xmltree = runChecked(aapt2, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', apkPath]);
+    expect(xmltree).toMatch(/usesCleartextTraffic\(0x010104ec\)=true/);
+    expect(xmltree).toContain('android:name(0x01010003)=".MainActivity"');
+  });
+
+  it('apksigner 签名校验与 zipalign 对齐校验均 exit 0', () => {
+    const verify = runChecked(javaExe, ['-jar', apksignerJar, 'verify', '--verbose', apkPath]);
+    expect(verify).toContain('Verifies');
+    runChecked(zipalign, ['-c', '-p', '4', apkPath]);
+  });
+});

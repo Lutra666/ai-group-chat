@@ -55,6 +55,14 @@
 
 ---
 
+## 安卓手机 App（APK）
+
+项目已提供原生 Android 客户端（包名 `com.nexus.companion`，界面名「NEXUS 群聊」，免 Gradle 直接用本机 Android SDK 编译签名）。
+
+- **获取 APK**：已构建好的安装包在 `android/dist/NEXUS-Android-v1.0.apk`；中枢运行时手机也可直接在浏览器打开 `http://<电脑局域网IP>:8787/api/download/android-apk` 下载安装（安卓系统需允许该来源「安装未知应用」）。
+- **三种配对方式**：① **UDP 自动搜索**（中枢在 UDP `47888` 应答 `NEXUS_DISCOVER` 广播，手机与电脑同一局域网时打开 App 自动列出电脑地址，点一下即可连接）；② **扫码配对**（扫电脑端「邀请与下载」页的配对二维码）；③ **手动输入** `http://电脑IP:8787`（支持 `http://` 明文局域网访问，Manifest 已开 `usesCleartextTraffic`）。
+- **实时界面**：配对成功后原生顶栏显示连接状态点与服务器地址（可一键「换电脑」/「刷新」/「扫码」），下方 WebView 加载电脑端完整 NEXUS 界面，群聊、真实 DSH/蜂群对话、论坛、任务看板通过 WebSocket 实时同步，可直接在手机上发消息和 `@` 成员。
+- **重新打包**：`npm run build:apk`（脚本位于 `scripts/build-android.mjs`，自动查找本机 JDK 与 Android SDK `aapt2/d8/zipalign/apksigner` 完成编译、对齐与 v2/v3 签名）。
 ## 目录
 
 - [当前版本亮点（截至 v3.2.0）](#当前版本亮点截至-v320)
