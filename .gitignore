@@ -2,6 +2,8 @@ node_modules/
 dist/
 data/
 packs/
+release/
+release-dist/
 workspaces/*/
 !.gitkeep
 .design-qa/
