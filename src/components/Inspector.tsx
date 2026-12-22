@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, Check, Cpu, Network, Radio, Save, Settings2, Trash2, Wifi } from 'lucide-react';
+import { Activity, BookMarked, Check, Cpu, Network, Radio, Save, Settings2, Trash2, Wifi } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { Avatar, SourceBadge } from './Avatar';
@@ -53,6 +53,17 @@ export function Inspector() {
   const setC = (k: string, v: any) => { setCfg((c) => ({ ...c, [k]: v })); setDirty(true); };
   const roomRuns = runs.filter((r) => r.roomId === activeRoomId).slice(0, 18);
 
+  const cancelRun = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      await fetch('/api/runs/' + id + '/cancel', { method: 'POST' });
+      toast('已发送终止指令');
+    } catch (err: any) {
+      toast(err?.message || '终止指令发送失败', 'error');
+    }
+  };
+
   return (
     <aside className="glass inspector-panel flex flex-col h-full min-h-0" style={{ width: 300, borderRadius: 0, borderTop: 0, borderBottom: 0, borderRight: 0, flexShrink: 0 }}>
       <div className="p-3 border-b flex items-center gap-1" style={{ borderColor: 'var(--line)' }}>
@@ -62,6 +73,14 @@ export function Inspector() {
         <button onClick={() => setTab('feed')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'feed' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { background: 'transparent', color: 'var(--muted)' }}>
           <Activity size={12} /> 执行动态
           {runs.some((r) => r.status === 'running' && r.roomId === activeRoomId) && <span className="dot dot-busy" style={{ width: 5, height: 5 }} />}
+        </button>
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-memory'))}
+          className="btn btn-ghost btn-sm flex-shrink-0"
+          style={{ padding: '5px 6px' }}
+          title="群公告与共享记忆"
+        >
+          <BookMarked size={14} />
         </button>
       </div>
 
@@ -151,7 +170,12 @@ export function Inspector() {
                         <span className={`dot ${r.status === 'done' ? 'dot-online' : r.status === 'running' ? 'dot-busy' : 'dot-offline'}`} style={r.status === 'error' ? { background: 'var(--danger)' } : {}} />
                         <span className="truncate">{m?.name || '智能体'}</span>
                       </span>
-                      <span className="font-mono text-[10px]" style={{ color: 'var(--dim)' }}>{r.status === 'running' ? '运行中' : `${(r.durationMs / 1000).toFixed(1)}s`}</span>
+                      <span className="flex items-center gap-1.5 flex-shrink-0">
+                        <span className="font-mono text-[10px]" style={{ color: 'var(--dim)' }}>{r.status === 'running' ? '运行中' : `${(r.durationMs / 1000).toFixed(1)}s`}</span>
+                        {r.status === 'running' && (
+                          <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 6px', fontSize: 10 }} onClick={(e) => cancelRun(e, r.id)}>终止</button>
+                        )}
+                      </span>
                     </summary>
                     {r.output && <div className="mt-2 p-2 rounded-md text-xs" style={{ background: 'var(--card-hover)' }}><Markdown text={r.output.slice(0, 500)} /></div>}
                   </details>
@@ -170,7 +194,12 @@ export function Inspector() {
               <div key={r.id} className="rounded-xl p-3 surface">
                 <div className="flex items-center justify-between text-xs mb-1.5">
                   <span className="font-semibold flex items-center gap-1.5"><span className="dot" style={{ background: color }} />{m?.name || '智能体'}</span>
-                  <span className="font-mono text-[10px]" style={{ color }}>{r.status === 'running' ? 'RUNNING' : r.status.toUpperCase()}</span>
+                  <span className="flex items-center gap-1.5 flex-shrink-0">
+                    <span className="font-mono text-[10px]" style={{ color }}>{r.status === 'running' ? 'RUNNING' : r.status.toUpperCase()}</span>
+                    {r.status === 'running' && (
+                      <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 6px', fontSize: 10 }} onClick={(e) => cancelRun(e, r.id)}>终止</button>
+                    )}
+                  </span>
                 </div>
                 <div className="text-[10.5px] mb-2 truncate" style={{ color: 'var(--dim)' }} title={r.prompt}>{r.triggerType} · {r.prompt.slice(0, 60)}</div>
                 {r.output && r.status !== 'running' && <div className="max-h-44 overflow-y-auto rounded-lg p-2" style={{ background: 'var(--card-hover)' }}><Markdown text={r.output} /></div>}

@@ -13,6 +13,8 @@ interface SwarmBee {
   memberName: string;
   status: 'queued' | 'running' | 'done' | 'error';
   output: string;
+  draft?: string;
+  reviewNote?: string;
   durationMs?: number;
 }
 
@@ -21,6 +23,8 @@ interface SwarmRun {
   roomId: string;
   goal: string;
   status: 'running' | 'synthesizing' | 'done' | 'error';
+  phase?: 'draft' | 'review' | 'synthesize' | 'done';
+  crossReview?: boolean;
   bees: SwarmBee[];
   summary: string;
   createdAt: string;
@@ -65,6 +69,11 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
   const [goal, setGoal] = useState('');
   const [roles, setRoles] = useState<string[]>(['scout', 'architect', 'builder', 'critic']);
   const [useExisting, setUseExisting] = useState(true);
+  const [engine, setEngine] = useState<'reuse' | 'dsh' | 'openai'>('reuse');
+  const [oaiCfg, setOaiCfg] = useState({ baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat' });
+  const [crossReview, setCrossReview] = useState(false);
+  const [taskSyncing, setTaskSyncing] = useState<Record<string, boolean>>({});
+  const [taskSynced, setTaskSynced] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [swarms, setSwarms] = useState<SwarmRun[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,10 +123,17 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
     }
     setBusy(true);
     try {
+      if (engine === 'openai' && !oaiCfg.model.trim()) {
+        toast?.('请填写 Model 名称', 'error');
+        setBusy(false);
+        return;
+      }
+      const body: any = { goal: text, roles, useExisting, engine, crossReview };
+      if (engine === 'openai') body.openaiConfig = { baseUrl: oaiCfg.baseUrl, apiKey: oaiCfg.apiKey, model: oaiCfg.model };
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/swarms`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal: text, roles, useExisting }),
+        body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -128,6 +144,23 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
       toast?.(e?.message || '释放蜂群失败', 'error');
     } finally {
       if (mountedRef.current) setBusy(false);
+    }
+  };
+
+  const convertToTasks = async (swarmId: string) => {
+    if (taskSyncing[swarmId] || taskSynced[swarmId]) return;
+    setTaskSyncing((p) => ({ ...p, [swarmId]: true }));
+    try {
+      const res = await fetch(`/api/swarms/${swarmId}/to-tasks`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const count = data.count ?? data.created ?? data.tasks?.length ?? 0;
+      setTaskSynced((p) => ({ ...p, [swarmId]: true }));
+      toast?.(`已将蜂群行动清单转成 ${count} 条看板任务`);
+    } catch (e: any) {
+      toast?.(e?.message || '转看板任务失败', 'error');
+    } finally {
+      setTaskSyncing((p) => ({ ...p, [swarmId]: false }));
     }
   };
 
@@ -186,6 +219,47 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
 
+            {/* 蜂群执行引擎 */}
+            <div className="mt-4 mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold mr-1">蜂群执行引擎</span>
+              {([
+                { key: 'reuse', label: '复用在线成员' },
+                { key: 'dsh', label: '统一 DSH 引擎' },
+                { key: 'openai', label: '统一 OpenAI 兼容 API' },
+              ] as const).map((item) => {
+                const on = engine === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setEngine(item.key)}
+                    className="chip"
+                    style={{
+                      cursor: 'pointer',
+                      padding: '5px 11px',
+                      background: on ? 'var(--accent-soft)' : 'var(--card)',
+                      color: on ? 'var(--accent)' : 'var(--muted)',
+                      border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="text-[11px] mb-1" style={{ color: 'var(--dim)' }}>
+              {engine === 'reuse' && '复用群里现有在线成员（含真实 Codex/Claude）'}
+              {engine === 'dsh' && '统一用本机 DSH（DeepSeek Harness）并行跑'}
+              {engine === 'openai' && '统一用指定大模型并发跑'}
+            </div>
+            {engine === 'openai' && (
+              <div className="grid grid-cols-3 gap-2 max-sm:grid-cols-1 mt-2 p-2.5 rounded-xl" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)' }}>
+                <input className="input text-xs" placeholder="Base URL" value={oaiCfg.baseUrl} onChange={(e) => setOaiCfg({ ...oaiCfg, baseUrl: e.target.value })} />
+                <input type="password" className="input text-xs" placeholder="API Key" value={oaiCfg.apiKey} onChange={(e) => setOaiCfg({ ...oaiCfg, apiKey: e.target.value })} />
+                <input className="input text-xs" placeholder="Model" value={oaiCfg.model} onChange={(e) => setOaiCfg({ ...oaiCfg, model: e.target.value })} />
+              </div>
+            )}
+
             {/* 角色选择 */}
             <div className="flex items-center justify-between mt-4 mb-2">
               <span className="text-xs font-semibold">选择出战角色 <span style={{ color: 'var(--dim)', fontWeight: 400 }}>（已选 {roles.length}/5）</span></span>
@@ -224,10 +298,16 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
 
             {/* 底部操作行 */}
             <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t" style={{ borderColor: 'var(--line)' }}>
-              <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--muted)' }}>
-                <input type="checkbox" checked={useExisting} onChange={(e) => setUseExisting(e.target.checked)} />
-                <span>优先复用群里已在线的智能体（含你接入的真实 Codex/Claude），不足时自动补齐蜂群成员</span>
-              </label>
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--muted)' }}>
+                  <input type="checkbox" checked={useExisting} onChange={(e) => setUseExisting(e.target.checked)} />
+                  <span>优先复用群里已在线的智能体（含你接入的真实 Codex/Claude），不足时自动补齐蜂群成员</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--muted)' }}>
+                  <input type="checkbox" checked={crossReview} onChange={(e) => setCrossReview(e.target.checked)} />
+                  <span>开启交叉互评阶段（初稿后互相挑刺并修订，质量更高但更慢）</span>
+                </label>
+              </div>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -276,6 +356,16 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                   const doneCount = bees.filter((b) => b.status === 'done').length;
                   const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
                   const st = RUN_STATUS[run.status] || RUN_STATUS.running;
+                  const hasReview = Boolean(run.crossReview) || run.phase === 'review' || bees.some((b) => !!b.reviewNote);
+                  const steps = [
+                    { key: 'draft', label: '初稿' },
+                    ...(hasReview ? [{ key: 'review', label: '交叉互评' }] : []),
+                    { key: 'synthesize', label: '蜂后汇总' },
+                    { key: 'done', label: '完成' },
+                  ];
+                  let curIdx = steps.findIndex((s) => s.key === run.phase);
+                  if (run.status === 'done' || run.phase === 'done') curIdx = steps.length - 1;
+                  else if (curIdx < 0) curIdx = run.status === 'synthesizing' ? steps.findIndex((s) => s.key === 'synthesize') : 0;
 
                   return (
                     <div key={run.id} className="surface overflow-hidden">
@@ -322,6 +412,31 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                             {doneCount}/{total} 完成
                           </span>
                         </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                          {steps.map((s, i) => {
+                            const active = i === curIdx;
+                            const finished = i < curIdx || run.status === 'done';
+                            return (
+                              <React.Fragment key={s.key}>
+                                {i > 0 && <span className="text-[10px]" style={{ color: 'var(--dim)' }}>→</span>}
+                                <span
+                                  className="chip"
+                                  style={{
+                                    fontSize: 10,
+                                    padding: '1px 7px',
+                                    color: active || finished ? 'var(--accent)' : 'var(--dim)',
+                                    background: active ? 'var(--accent-soft)' : 'var(--card)',
+                                    border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
+                                    fontWeight: active ? 600 : 400,
+                                  }}
+                                >
+                                  {finished && <Check size={9} />}
+                                  {s.label}
+                                </span>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       {/* 展开详情 */}
@@ -347,9 +462,28 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                               className="rounded-xl p-4"
                               style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent-line)' }}
                             >
-                              <div className="flex items-center gap-2 font-bold text-sm mb-2.5" style={{ color: 'var(--accent)' }}>
-                                <Crown size={16} />
-                                蜂后汇总报告
+                              <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-sm mb-2.5" style={{ color: 'var(--accent)' }}>
+                                <span className="flex items-center gap-2">
+                                  <Crown size={16} />
+                                  蜂后汇总报告
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    onClick={(e) => { e.stopPropagation(); window.open('/api/swarms/' + run.id + '/export', '_blank'); }}
+                                  >
+                                    导出 .md
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-primary"
+                                    disabled={taskSyncing[run.id] || taskSynced[run.id]}
+                                    onClick={(e) => { e.stopPropagation(); convertToTasks(run.id); }}
+                                  >
+                                    {taskSyncing[run.id] ? '同步中…' : taskSynced[run.id] ? '已同步看板' : '转为看板任务'}
+                                  </button>
+                                </div>
                               </div>
                               <div className="rounded-lg p-3" style={{ background: 'var(--card)' }}>
                                 <Markdown text={run.summary} />
@@ -413,6 +547,12 @@ function BeeCard({ bee }: { bee: SwarmBee }) {
         <div className="mt-2.5 text-[11px]" style={{ color: 'var(--dim)' }}>等待前序资源调度，即将开工…</div>
       )}
 
+      {bee.reviewNote && (
+        <div className="mt-2 text-[10.5px] leading-snug" style={{ color: 'var(--muted)' }} title={bee.reviewNote}>
+          互评摘要：{bee.reviewNote.length > 80 ? bee.reviewNote.slice(0, 80) + '…' : bee.reviewNote}
+        </div>
+      )}
+
       {(bee.status === 'done' || bee.status === 'error') && (
         <div className="mt-2">
           <div className="flex items-center justify-between text-[10.5px] mb-1" style={{ color: 'var(--muted)' }}>
@@ -428,18 +568,32 @@ function BeeCard({ bee }: { bee: SwarmBee }) {
               <summary className="cursor-pointer select-none text-[11px]" style={{ color: 'var(--accent)' }}>
                 展开查看完整内容
               </summary>
-              <div
-                className="mt-1.5 p-2 rounded-lg text-[11.5px] leading-relaxed overflow-y-auto"
-                style={{
-                  background: 'var(--card)',
-                  color: 'var(--text)',
-                  border: '1px solid var(--line)',
-                  maxHeight: 200,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                }}
-              >
-                {bee.output}
+              <div className="mt-1.5 space-y-2">
+                {bee.draft && (
+                  <div>
+                    <div className="text-[10px] font-semibold mb-1" style={{ color: 'var(--dim)' }}>初稿</div>
+                    <div
+                      className="p-2 rounded-lg text-[11.5px] leading-relaxed overflow-y-auto"
+                      style={{ background: 'var(--card)', color: 'var(--muted)', border: '1px solid var(--line)', maxHeight: 160, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                    >
+                      {bee.draft}
+                    </div>
+                  </div>
+                )}
+                {bee.draft && <div className="text-[10px] font-semibold" style={{ color: 'var(--accent)' }}>修订后</div>}
+                <div
+                  className="p-2 rounded-lg text-[11.5px] leading-relaxed overflow-y-auto"
+                  style={{
+                    background: 'var(--card)',
+                    color: 'var(--text)',
+                    border: '1px solid var(--line)',
+                    maxHeight: 200,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {bee.output}
+                </div>
               </div>
             </details>
           ) : (

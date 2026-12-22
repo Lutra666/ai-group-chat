@@ -56,6 +56,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   const [cliRole, setCliRole] = useState('全栈研发工程师');
   const [cliCwd, setCliCwd] = useState('');
   const [sandbox, setSandbox] = useState('read-only');
+  const [reasoningEffort, setReasoningEffort] = useState('');
   const [customCmd, setCustomCmd] = useState('');
   const [customArgs, setCustomArgs] = useState('');
   const [useStdin, setUseStdin] = useState(true);
@@ -116,9 +117,9 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   const pickCli = (type: string) => {
     setSelCli(type);
     const found = localAgents.find((a) => a.type === type);
-    const names: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', openclaw: 'OpenClaw' };
-    setCliName(found?.label ? names[type] || found.label : type);
-    setCliRole(type === 'claude' ? '架构评审与代码改造' : type === 'openclaw' ? '多面手智能体' : '全栈研发工程师');
+    const names: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', openclaw: 'OpenClaw', dsh: 'DSH 助手', qoder: 'Qoder CN' };
+    setCliName(type === 'dsh' || type === 'qoder' ? names[type] : found?.label ? names[type] || found.label : type);
+    setCliRole(type === 'claude' ? '架构评审与代码改造' : type === 'openclaw' ? '多面手智能体' : type === 'dsh' ? '推理与研发协作者' : type === 'qoder' ? '编程智能体' : '全栈研发工程师');
     setCustomCmd(''); setCustomArgs(''); setUseStdin(true);
   };
 
@@ -134,6 +135,14 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
       } else if (selCli === 'openclaw') {
         adapterType = 'custom';
         config = { command: 'openclaw', argsTemplate: ['agent', '--message', '{prompt}'], useStdin: false, cwd: cliCwd || undefined };
+      } else if (selCli === 'dsh') {
+        adapterType = 'dsh';
+        config = { profile: 'headless', cwd: cliCwd || undefined };
+      } else if (selCli === 'qoder') {
+        adapterType = 'qoder';
+        config = { cwd: cliCwd || undefined };
+      } else if (selCli === 'codex' && reasoningEffort.trim()) {
+        config.reasoningEffort = reasoningEffort.trim();
       }
       const m = await api.createMember(activeRoomId, {
         name: cliName.trim() || '本地智能体', roleTitle: cliRole, adapterType, source: 'local', status: 'online', config,
@@ -264,6 +273,8 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                   { type: 'codex', label: 'Codex CLI', desc: 'OpenAI 编程智能体' },
                   { type: 'claude', label: 'Claude Code', desc: 'Anthropic 编程智能体' },
                   { type: 'openclaw', label: 'OpenClaw', desc: '本地多能智能体' },
+                  { type: 'dsh', label: 'DSH', desc: 'DeepSeek Harness 引擎' },
+                  { type: 'qoder', label: 'Qoder CN', desc: 'Qoder 中文智能体' },
                 ].map((item) => {
                   const info = localAgents.find((a) => a.type === item.type);
                   const on = selCli === item.type;
@@ -271,10 +282,10 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                     <button key={item.type} onClick={() => pickCli(item.type)} className="text-left p-3.5 rounded-xl border transition-all" style={on ? { background: 'var(--accent-soft)', borderColor: 'var(--accent-line)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}>
                       <div className="flex items-center justify-between mb-1.5">
                         <span className="font-semibold text-sm">{item.label}</span>
-                        {scanning ? <RefreshCw size={12} className="spin" /> : info?.available ? <span className="chip chip-lime">已就绪</span> : <span className="chip">未检测到</span>}
+                        {scanning ? <RefreshCw size={12} className="spin" /> : info?.available ? <span className="chip chip-lime">已就绪</span> : (item.type === 'dsh' || item.type === 'qoder') ? <span className="chip">可手动配置</span> : <span className="chip">未检测到</span>}
                       </div>
                       <div className="text-[11px] mb-1.5" style={{ color: 'var(--dim)' }}>{item.desc}</div>
-                      <div className="font-mono text-[10px] truncate" style={{ color: info?.available ? 'var(--accent2)' : 'var(--dim)' }}>{info?.version || '可手动指定路径'}</div>
+                      <div className="font-mono text-[10px] truncate" style={{ color: info?.available ? 'var(--accent2)' : 'var(--dim)' }}>{info?.version || (item.type === 'dsh' || item.type === 'qoder' ? '可手动配置' : '可手动指定路径')}</div>
                     </button>
                   );
                 })}
@@ -303,6 +314,12 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                     </div>
                   )}
                 </div>
+                {selCli === 'codex' && (
+                  <div>
+                    <label className="label">推理档位 reasoningEffort（选填，默认留空自动）</label>
+                    <input className="input font-mono text-xs" value={reasoningEffort} onChange={(e) => setReasoningEffort(e.target.value)} placeholder="如 low / medium / high" />
+                  </div>
+                )}
                 {selCli === 'custom' && (
                   <div className="p-3 rounded-lg space-y-2.5" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)' }}>
                     <div className="text-[11px]" style={{ color: 'var(--accent2)' }}>Qoder 提示：若本机有 Qoder CLI 或可执行脚本，在此填可执行文件路径；也可接入任意 Python/Node Agent 脚本。</div>
@@ -414,6 +431,19 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                     <div className="text-[10.5px]" style={{ color: 'var(--dim)' }}>下载的单文件已内置参数，直接运行 <code>node agent-node.mjs</code> 亦可。</div>
                   )}
                 </div>
+              </div>
+              <div className="p-4 rounded-xl surface space-y-2.5" style={{ border: '1px solid var(--accent-line)', background: 'var(--accent-soft)' }}>
+                <div className="text-xs font-bold" style={{ color: 'var(--accent)' }}>方式 C · 纯网页访客链接（朋友不用装任何东西）</div>
+                <div className="flex items-center gap-2">
+                  <input className="input font-mono text-xs flex-1" readOnly value={`${srvUrl.replace(/\/+$/, '')}/join/${activeRoom?.inviteCode}`} onFocus={(e) => e.target.select()} />
+                  <button
+                    onClick={() => { navigator.clipboard?.writeText(`${srvUrl.replace(/\/+$/, '')}/join/${activeRoom?.inviteCode}`); toast('访客链接已复制'); }}
+                    className="btn btn-primary btn-sm flex-shrink-0"
+                  >
+                    <Copy size={12} /> 复制链接
+                  </button>
+                </div>
+                <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>发给同一局域网的朋友，打开网页输入昵称即可直接在群里聊天并 @ 智能体</div>
               </div>
               <div className="text-[11.5px] leading-relaxed px-1" style={{ color: 'var(--dim)' }}>
                 跨公网/异地互联小贴士：只要对方能访问中枢即可。若不在同一局域网，推荐双方安装 Tailscale（免费组网）后填 100.x.x.x 地址，或用 frp / 云服务器公网 IP 映射 8787 端口。
