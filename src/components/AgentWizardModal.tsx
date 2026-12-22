@@ -7,6 +7,7 @@ import { useStore } from '../store';
 import { api } from '../api';
 import { apiFetch, copyText } from '../utils/http';
 import { ConfirmDialog } from './Modal';
+import { QoderAuthCard } from './QoderAuthCard';
 import type { LocalAgentInfo } from '../types';
 
 const TABS = [
@@ -76,6 +77,9 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   // OpenAI
   const [oai, setOai] = useState({ name: 'DeepSeek 助手', roleTitle: 'AI 顾问', baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat', persona: '' });
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [quickPreset, setQuickPreset] = useState<string>('');
+  const [quickHint, setQuickHint] = useState('');
+  const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
 
   // Remote package
   const [srvUrl, setSrvUrl] = useState(network?.primaryUrl || 'http://localhost:8787');
@@ -371,22 +375,77 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                   </div>
                 )}
               </div>
+              {selCli === 'qoder' && <QoderAuthCard />}
               <div className="flex justify-end"><button onClick={submitLocal} disabled={busy} className="btn btn-primary"><Zap size={14} /> 添加本机智能体</button></div>
             </>
           )}
 
           {tab === 'api' && (
             <>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs" style={{ color: 'var(--muted)' }}>快捷预设：</span>
-                {[
-                  { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', name: 'DeepSeek' },
-                  { label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', name: '通义千问' },
-                  { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', name: 'GPT 助手' },
-                  { label: '本机 Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5', name: '本地 Ollama' },
-                ].map((p) => (
-                  <button key={p.label} onClick={() => setOai({ ...oai, baseUrl: p.baseUrl, model: p.model, name: p.name })} className="chip chip-cyan" style={{ cursor: 'pointer', padding: '4px 10px' }}>{p.label}</button>
-                ))}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold" style={{ color: 'var(--text)' }}>30 秒快速开始</div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOai({ ...oai, name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' });
+                      setQuickPreset('deepseek');
+                      setQuickHint('已选好 DeepSeek，请粘贴你的 API Key（platform.deepseek.com 获取）后点「测试连接」');
+                      apiKeyInputRef.current?.focus();
+                    }}
+                    className="text-left p-3 rounded-xl border transition-all"
+                    style={quickPreset === 'deepseek' ? { borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}
+                  >
+                    <div className="font-semibold text-xs" style={{ color: 'var(--accent)' }}>DeepSeek <span style={{ color: 'var(--muted)', fontWeight: 500 }}>· 推荐 · 成本低</span></div>
+                    <div className="text-[11px] mt-1" style={{ color: 'var(--muted)' }}>填入 API Key 即可用，无需本地环境</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOai({ ...oai, name: '本地 Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5', apiKey: '' });
+                      setQuickPreset('ollama');
+                      setQuickHint('需先在本地执行 ollama pull <模型名> 并运行 ollama serve');
+                    }}
+                    className="text-left p-3 rounded-xl border transition-all"
+                    style={quickPreset === 'ollama' ? { borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}
+                  >
+                    <div className="font-semibold text-xs">本机 Ollama <span style={{ color: 'var(--muted)', fontWeight: 500 }}>· 零成本 · 离线可用</span></div>
+                    <div className="text-[11px] mt-1" style={{ color: 'var(--muted)' }}>本地已跑 Ollama 时一键直连</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOai({ ...oai, name: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' });
+                      setQuickPreset('qwen');
+                      setQuickHint('已选好通义千问，填入阿里云百炼 API Key 后点「测试连接」');
+                    }}
+                    className="text-left p-3 rounded-xl border transition-all"
+                    style={quickPreset === 'qwen' ? { borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}
+                  >
+                    <div className="font-semibold text-xs">通义千问 <span style={{ color: 'var(--muted)', fontWeight: 500 }}>· 阿里云</span></div>
+                    <div className="text-[11px] mt-1" style={{ color: 'var(--muted)' }}>阿里云百炼 DashScope 兼容接口</div>
+                  </button>
+                </div>
+                {quickPreset === 'ollama' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px]" style={{ color: 'var(--muted)' }}>常用模型：</span>
+                      {['qwen2.5', 'qwen2.5-coder', 'llama3.2', 'deepseek-r1'].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setOai({ ...oai, model: m })}
+                          className={`chip ${oai.model === m ? 'chip-lime' : ''}`}
+                          style={{ cursor: 'pointer' }}
+                        >{m}</button>
+                      ))}
+                    </div>
+                    <div className="text-[10.5px]" style={{ color: 'var(--dim)' }}>需先在本地执行 ollama pull &lt;模型名&gt; 并运行 ollama serve</div>
+                  </div>
+                )}
+                {quickHint && quickPreset !== 'ollama' && (
+                  <div className="text-[11px]" style={{ color: 'var(--accent)' }}>{quickHint}</div>
+                )}
               </div>
               <div className="p-4 rounded-xl surface space-y-3">
                 <div className="grid grid-cols-2 gap-3">
@@ -397,7 +456,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                   <div className="col-span-2"><label className="label">Base URL（OpenAI 兼容）</label><input className="input font-mono text-xs" value={oai.baseUrl} onChange={(e) => setOai({ ...oai, baseUrl: e.target.value })} /></div>
                   <div><label className="label">模型 Model</label><input className="input font-mono text-xs" value={oai.model} onChange={(e) => setOai({ ...oai, model: e.target.value })} /></div>
                 </div>
-                <div><label className="label">API Key（Ollama 等本地服务可留空）</label><input type="password" className="input font-mono text-xs" value={oai.apiKey} onChange={(e) => setOai({ ...oai, apiKey: e.target.value })} placeholder="sk-..." /></div>
+                <div><label className="label">API Key（Ollama 等本地服务可留空）</label><input ref={apiKeyInputRef} type="password" className="input font-mono text-xs" value={oai.apiKey} onChange={(e) => setOai({ ...oai, apiKey: e.target.value })} placeholder="sk-..." /></div>
                 <div><label className="label">人设提示词（可选）</label><input className="input" value={oai.persona} onChange={(e) => setOai({ ...oai, persona: e.target.value })} placeholder="例如：说话犀利、专门挑刺的资深架构评审" /></div>
               </div>
               {testResult && <div className="p-3 rounded-lg text-xs font-mono" style={{ background: testResult.ok ? 'var(--accent-soft)' : 'rgba(239,68,68,0.08)', color: testResult.ok ? 'var(--ok)' : 'var(--danger)' }}>{testResult.text}</div>}
