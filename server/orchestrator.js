@@ -1,4 +1,5 @@
 import { invokeAgent, buildSystemPrompt } from './adapters/index.js';
+import { getRoomMemory, formatMemoryPrompt } from './memory.js';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,6 +48,8 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
   const waiters = [];
   const memberChains = new Map();
   const controllers = new Map();
+  const cancelledRunIds = new Set();
+  const placeholderMap = new Map();
 
   async function withGlobalSlot(fn) {
     if (activeCount >= MAX_GLOBAL) {
@@ -86,7 +89,10 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       replyToId: opts.replyToId || null, parentId: opts.parentId || null,
       metadata: { streaming: true, runId: run.id, triggerType, demo: member.source === 'demo' },
     });
-    if (placeholder) broadcast('message.created', { message: placeholder });
+    if (placeholder) {
+      placeholderMap.set(run.id, placeholder.id);
+      broadcast('message.created', { message: placeholder });
+    }
 
     const controller = new AbortController();
     controllers.set(run.id, controller);
@@ -106,7 +112,10 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       flushStream();
     };
 
-    const context = { room, history: roomHistory(room.id, placeholder?.id), channelId, runId: run.id, signal: controller.signal };
+    const context = {
+      room, history: roomHistory(room.id, placeholder?.id), channelId, runId: run.id, signal: controller.signal,
+      memoryText: formatMemoryPrompt(getRoomMemory(store, member.roomId)),
+    };
     const started = Date.now();
     let result;
     try {
@@ -119,6 +128,21 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     } catch (e) {
       result = { text: `执行异常：${e.message}`, meta: { ok: false, error: e.message } };
     }
+    if (cancelledRunIds.has(run.id)) {
+      cancelledRunIds.delete(run.id);
+      controllers.delete(run.id);
+      const pid = placeholderMap.get(run.id);
+      placeholderMap.delete(run.id);
+      store.touchMember(member.id, 'online');
+      broadcast('member.updated', { member: store.getMember(member.id) });
+      return {
+        text: '已被主持人终止',
+        meta: { ok: false, cancelled: true, error: '已被主持人终止' },
+        run: store.getRun(run.id),
+        message: pid ? store.getMessage(pid) : null,
+      };
+    }
+    placeholderMap.delete(run.id);
     const text = (result?.text || '').trim() || '（智能体未返回文本内容）';
     const finalMsg = placeholder ? store.updateMessage(placeholder.id, {
       content: text,
@@ -319,5 +343,29 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     return state;
   }
 
-  return { handleMessage, runMember, runTask, decomposeGoal, startRoundtable, roundtableAction, getRoundtableState };
+  function cancelRun(runId) {
+    const run = store.getRun(runId);
+    if (!run || run.status !== 'running') return { ok: false, error: '运行不存在或已结束' };
+    cancelledRunIds.add(run.id);
+    const controller = controllers.get(run.id);
+    if (controller) { try { controller.abort(); } catch {} }
+    const updated = store.updateRun(run.id, {
+      status: 'cancelled', finishedAt: new Date().toISOString(), error: '已被主持人终止',
+    });
+    const pid = placeholderMap.get(run.id);
+    if (pid) {
+      const prev = store.getMessage(pid);
+      const msg = store.updateMessage(pid, {
+        content: '⏹️ 本次执行已被终止',
+        metadata: { ...(prev?.metadata || {}), streaming: false, runId: run.id, cancelled: true },
+      });
+      broadcast('message.updated', { message: msg, runFinished: true });
+    }
+    store.touchMember(run.memberId, 'online');
+    broadcast('run.finished', { run: updated });
+    broadcast('member.updated', { member: store.getMember(run.memberId) });
+    return { ok: true, run: store.getRun(run.id) };
+  }
+
+  return { handleMessage, runMember, runTask, cancelRun, decomposeGoal, startRoundtable, roundtableAction, getRoundtableState };
 }

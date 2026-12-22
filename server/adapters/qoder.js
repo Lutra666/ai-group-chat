@@ -34,6 +34,7 @@ export async function runQoder(member, prompt, context = {}, onOutput) {
     args,
     cwd: cfg.cwd,
     timeoutMs: cfg.timeoutMs || 120000,
+    signal: context.signal,
     onOutput: onOutput ? (chunk, stream) => { if (stream === 'stdout') onOutput(chunk); } : undefined,
   });
   const text = parseQoderText(res.text || '');

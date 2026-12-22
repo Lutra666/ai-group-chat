@@ -24,6 +24,7 @@ export async function runClaude(member, prompt, context = {}, onOutput) {
     cwd: cfg.cwd,
     timeoutMs: cfg.timeoutMs || 180000,
     stdin: input,
+    signal: context.signal,
   });
   onOutput?.('');
   return {

@@ -13,6 +13,7 @@ export async function runDsh(member, prompt, context = {}, onOutput) {
     cwd: cfg.cwd,
     timeoutMs: cfg.timeoutMs || 180000,
     maxOutput: 256000,
+    signal: context.signal,
     onOutput: onOutput ? (chunk, stream) => { if (stream === 'stdout') onOutput(chunk); } : undefined,
   });
   return {

@@ -38,7 +38,7 @@ export function buildSystemPrompt(member, context = {}) {
     context.room?.topic ? `当前群主题：${context.room.topic}。` : '',
     '协作规则：1) 像同事在飞书/QQ群里发言一样简洁直接，重点前置，避免客套与复述；2) 需要别人配合时明确写出 @成员名；3) 不要冒充其他成员，只代表你自己发言；4) 输出使用简洁 Markdown，代码给关键片段。',
     context.history?.length ? `\n最近群聊记录：\n${context.history.map((h) => `${h.name || h.author?.name || '成员'}：${String(h.content || '').slice(0, 500)}`).join('\n')}` : '',
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean).join('\n') + (context.memoryText ? '\n' + context.memoryText : '');
 }
 
 export async function invokeAgent(member, prompt, context = {}, onToken) {

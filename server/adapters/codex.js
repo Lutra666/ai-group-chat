@@ -4,6 +4,7 @@ export function buildCodexArgs(config = {}) {
   const sandbox = config.sandbox || 'read-only';
   const args = ['exec', '--skip-git-repo-check', '--json', '--sandbox', sandbox];
   if (config.model) args.push('-m', String(config.model));
+  if (config.reasoningEffort) args.push('-c', `model_reasoning_effort="${config.reasoningEffort}"`);
   args.push('-');
   return args;
 }
@@ -30,14 +31,21 @@ export function parseCodexJsonl(raw = '') {
 export async function runCodex(member, prompt, context = {}, onOutput) {
   const cfg = member.config || {};
   const input = `${context.systemPrompt || ''}\n\n${prompt}`.trim();
-  const res = await runCli({
+  const opts = {
     command: cfg.command || 'codex',
-    args: buildCodexArgs(cfg),
     cwd: cfg.cwd,
     timeoutMs: cfg.timeoutMs || 180000,
     stdin: input,
+    signal: context.signal,
     onOutput: onOutput ? (chunk, stream) => { if (stream === 'stdout') onOutput(chunk); } : undefined,
-  });
+  };
+  let res = await runCli({ ...opts, args: buildCodexArgs(cfg) });
+  const errText = [res.error, res.stderr, res.raw, res.text].filter(Boolean).join('\n');
+  if (!res.ok && !context.signal?.aborted && /unknown variant|model_reasoning_effort|config\.toml/i.test(errText)) {
+    const base = buildCodexArgs({ ...cfg, reasoningEffort: undefined });
+    const retryArgs = [...base.slice(0, -1), '-c', 'model_reasoning_effort="high"', ...base.slice(-1)];
+    res = await runCli({ ...opts, args: retryArgs });
+  }
   return {
     text: res.ok ? parseCodexJsonl(res.raw || res.text) : (res.text || '') + `\n[执行失败] ${res.error || '未知错误'}`,
     meta: { adapter: 'codex', ok: res.ok, exitCode: res.exitCode, durationMs: res.durationMs },

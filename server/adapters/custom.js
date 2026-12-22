@@ -14,6 +14,7 @@ export async function runCustom(member, prompt, context = {}, onOutput) {
     timeoutMs: cfg.timeoutMs || 120000,
     stdin: useStdin ? fullPrompt : '',
     onOutput,
+    signal: context.signal,
   });
   return {
     text: res.ok ? res.text : `执行失败：${res.error || '未知错误'}`,
