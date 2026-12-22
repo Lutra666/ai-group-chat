@@ -72,7 +72,7 @@ export function registerGuestRoutes(app, { store, broadcast, orchestrator }) {
       channelId: channel.id,
       authorMemberId: null,
       kind: 'system',
-      content: `👋 访客 ${nickname} 加入了群聊`,
+      content: `👋 ${nickname} 加入了群聊`,
     });
     try { broadcast?.('message.created', { message: sysMsg }); } catch {}
 
