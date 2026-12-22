@@ -120,7 +120,7 @@ function pickPeerHistory(context, member, prompt) {
   const history = Array.isArray(context?.history) ? context.history : [];
   for (let i = history.length - 1; i >= 0; i--) {
     const h = history[i];
-    const content = String(h?.content || '').replace(/\s+/g, ' ').trim();
+    const content = String(h?.content || '').replace(/\r/g, '').trim();
     if (!content || content.includes('正在思考与执行')) continue;
     if (/^(?:⚔️|🤝|🎙️|🐝|👋|✅|⏹️)?\s*(?:串聊|对话开始|协同讨论|圆桌讨论|加入了群聊|已启动并行|已将目标拆解)/.test(content) || content.includes('加入了群聊') || content.includes('提到了「刚才')) continue;
     if (h.isSelf || (member.id && h.authorMemberId === member.id) || (h.name && h.name === member.name)) continue;
@@ -130,7 +130,7 @@ function pickPeerHistory(context, member, prompt) {
     let rawClause = bullet ? bullet.replace(/^-\s+\*\*[^*]+\*\*[：:]\s*/, '') : content;
     rawClause = rawClause.replace(/@[\w一-龥-]+/g, '').replace(/^刚才\s*\S+\s*提到「([^」]+)」.*/, '$1');
     if (!bullet) rawClause = rawClause.replace(/^(?:从用户场景看|我理解)[，,]?/, '').split(/[，,；;]/)[0].trim();
-    const snippet = rawClause.split(/[，,；;]/)[0].replace(/[。；]+$/,'').slice(0, 26);
+    const snippet = rawClause.split(/[，,；;\n]/)[0].replace(/\s+/g, ' ').replace(/^[「“『]+|[」”』\s]+$/g, '').trim().slice(0, 26);
     if (!snippet) continue;
     return { name: h.name || h.author?.name || '前面同学', snippet };
   }
