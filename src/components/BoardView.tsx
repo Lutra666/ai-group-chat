@@ -184,7 +184,7 @@ export function BoardView() {
       </div>
 
       <div className="flex-1 overflow-x-auto overflow-y-hidden p-4">
-        <div className="grid gap-3 h-full" style={{ gridTemplateColumns: 'repeat(4, minmax(248px, 1fr))', minWidth: 1020 }}>
+        <div className="grid gap-3 h-full" style={{ gridTemplateColumns: 'repeat(4, minmax(192px, 1fr))', minWidth: 800 }}>
           {COLS.map((col) => {
             const list = filtered.filter((t) => t.status === col.key);
             return (
