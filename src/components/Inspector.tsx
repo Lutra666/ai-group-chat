@@ -1,0 +1,185 @@
+import React, { useEffect, useState } from 'react';
+import { Activity, Check, Cpu, Network, Radio, Save, Settings2, Trash2, Wifi } from 'lucide-react';
+import { useStore } from '../store';
+import { api } from '../api';
+import { Avatar, SourceBadge } from './Avatar';
+import { Markdown } from './Markdown';
+
+export function Inspector() {
+  const { activeRoomId, members, runs, selectedMemberId, setSelectedMemberId, toast, network, activeRoom } = useStore();
+  const [tab, setTab] = useState<'member' | 'feed'>('member');
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [cfg, setCfg] = useState<Record<string, any>>({});
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const bots = members.filter((m) => m.roomId === activeRoomId && m.source !== 'human');
+  const selected = (selectedMemberId ? members.find((m) => m.id === selectedMemberId) : null) || bots[0] || null;
+
+  useEffect(() => {
+    if (!selected) return;
+    setForm({ name: selected.name, roleTitle: selected.roleTitle, apiKey: '' });
+    setCfg({ ...selected.config });
+    setDirty(false);
+  }, [selected?.id, selected?.name, selected?.roleTitle, selected?.config?.model, selected?.config?.cwd, selected?.config?.sandbox]);
+
+  const save = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const patchCfg: any = { ...cfg };
+      if (form.apiKey) patchCfg.apiKey = form.apiKey;
+      delete patchCfg.argsText;
+      if (cfg.argsText !== undefined) {
+        patchCfg.argsTemplate = String(cfg.argsText).split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+      }
+      await api.updateMember(selected.id, { name: form.name, roleTitle: form.roleTitle, config: patchCfg });
+      setDirty(false);
+      toast('成员配置已保存');
+    } catch (e: any) { toast(e.message, 'error'); }
+    setSaving(false);
+  };
+
+  const remove = async () => {
+    if (!selected) return;
+    try {
+      await api.deleteMember(selected.id);
+      setSelectedMemberId(null);
+      toast(`已移除 ${selected.name}`);
+    } catch (e: any) { toast(e.message, 'error'); }
+  };
+
+  const setF = (k: string, v: string) => { setForm((f) => ({ ...f, [k]: v })); setDirty(true); };
+  const setC = (k: string, v: any) => { setCfg((c) => ({ ...c, [k]: v })); setDirty(true); };
+  const roomRuns = runs.filter((r) => r.roomId === activeRoomId).slice(0, 18);
+
+  return (
+    <aside className="glass inspector-panel flex flex-col h-full min-h-0" style={{ width: 300, borderRadius: 0, borderTop: 0, borderBottom: 0, borderRight: 0, flexShrink: 0 }}>
+      <div className="p-3 border-b flex items-center gap-1" style={{ borderColor: 'var(--line)' }}>
+        <button onClick={() => setTab('member')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'member' ? { background: 'rgba(196,243,91,0.11)', color: 'var(--lime)' } : { color: 'var(--muted)' }}>
+          <Settings2 size={12} /> 成员与参数
+        </button>
+        <button onClick={() => setTab('feed')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'feed' ? { background: 'rgba(94,234,212,0.11)', color: 'var(--cyan)' } : { color: 'var(--muted)' }}>
+          <Activity size={12} /> 执行动态
+          {runs.some((r) => r.status === 'running' && r.roomId === activeRoomId) && <span className="dot dot-busy" style={{ width: 5, height: 5 }} />}
+        </button>
+      </div>
+
+      {tab === 'member' ? (
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {selected ? (
+            <>
+              <div className="rounded-xl p-3.5 surface flex items-start gap-3">
+                <Avatar member={selected} size={44} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-sm">{selected.name}</span>
+                    <SourceBadge source={selected.source} short />
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--dim)' }}>{selected.adapterType.toUpperCase()} · {selected.status === 'busy' ? '忙碌执行中' : selected.status === 'offline' ? '离线' : '在线就绪'}</div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div><label className="label">群内昵称</label><input className="input" value={form.name || ''} onChange={(e) => setF('name', e.target.value)} disabled={selected.source === 'human'} /></div>
+                <div><label className="label">角色定位</label><input className="input" value={form.roleTitle || ''} onChange={(e) => setF('roleTitle', e.target.value)} placeholder="如：架构师 / 前端专家" /></div>
+
+                {(selected.adapterType === 'codex' || selected.adapterType === 'claude' || selected.adapterType === 'custom') && selected.source !== 'remote' && (
+                  <div><label className="label">本机工作目录 cwd</label><input className="input font-mono text-xs" value={cfg.cwd || ''} onChange={(e) => setC('cwd', e.target.value)} placeholder="留空使用中枢运行目录" /></div>
+                )}
+                {selected.adapterType === 'codex' && selected.source !== 'remote' && (
+                  <div>
+                    <label className="label">Codex 沙箱权限</label>
+                    <select className="input" value={cfg.sandbox || 'read-only'} onChange={(e) => setC('sandbox', e.target.value)}>
+                      <option value="read-only">read-only（只读安全模式）</option>
+                      <option value="workspace-write">workspace-write（允许改工作区文件）</option>
+                    </select>
+                  </div>
+                )}
+                {(selected.adapterType === 'openai' || selected.adapterType === 'codex' || selected.adapterType === 'claude') && (
+                  <div><label className="label">模型 Model（可选）</label><input className="input font-mono text-xs" value={cfg.model || ''} onChange={(e) => setC('model', e.target.value)} placeholder={selected.adapterType === 'openai' ? 'gpt-4o-mini / deepseek-chat' : 'CLI 默认模型'} /></div>
+                )}
+                {selected.adapterType === 'openai' && (
+                  <div><label className="label">API Key（留空则不修改）</label><input type="password" className="input font-mono text-xs" value={form.apiKey || ''} onChange={(e) => setF('apiKey', e.target.value)} placeholder={cfg.apiKey ? '已配置密钥（输入以覆盖）' : 'sk-...'} /></div>
+                )}
+                {selected.adapterType === 'custom' && (
+                  <>
+                    <div><label className="label">可执行文件</label><input className="input font-mono text-xs" value={cfg.command || ''} onChange={(e) => setC('command', e.target.value)} /></div>
+                    <div><label className="label">参数模板（逗号或换行分隔，{'{prompt}'} 占位）</label><textarea className="input font-mono text-xs" rows={2} value={cfg.argsText !== undefined ? cfg.argsText : (Array.isArray(cfg.argsTemplate) ? cfg.argsTemplate.join(', ') : '')} onChange={(e) => setC('argsText', e.target.value)} /></div>
+                  </>
+                )}
+                <div><label className="label">人格 / 补充指令</label><textarea className="input" rows={2} value={cfg.persona || ''} onChange={(e) => setC('persona', e.target.value)} placeholder="给这位智能体的专属提示词…" /></div>
+
+                {selected.source !== 'human' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button onClick={save} disabled={!dirty || saving} className={`btn btn-sm flex-1 ${dirty ? 'btn-primary' : ''}`}><Save size={12} /> {saving ? '保存中' : dirty ? '保存修改' : '已保存'}</button>
+                    <button onClick={remove} className="btn btn-sm btn-danger" title="移出群聊"><Trash2 size={12} /></button>
+                  </div>
+                )}
+              </div>
+
+              {selected.capabilities.length > 0 && (
+                <div>
+                  <div className="label">能力标签</div>
+                  <div className="flex flex-wrap gap-1">{selected.capabilities.map((c) => <span key={c} className="chip">{c}</span>)}</div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-center text-xs py-8" style={{ color: 'var(--dim)' }}>暂无智能体成员，点击右上角「接入智能体」添加</div>
+          )}
+
+          {/* Network card */}
+          <div className="rounded-xl p-3 border" style={{ borderColor: 'var(--line)', background: 'rgba(9,12,18,0.5)' }}>
+            <div className="text-[11px] font-semibold flex items-center gap-1.5 mb-2" style={{ color: 'var(--cyan)' }}><Network size={12} /> 网络入口</div>
+            <div className="space-y-1 font-mono text-[10.5px]" style={{ color: 'var(--muted)' }}>
+              {network?.urls?.map((u) => <div key={u} className="truncate">{u}</div>)}
+              <div className="truncate">邀请码：{activeRoom?.inviteCode}</div>
+            </div>
+          </div>
+
+          {/* Recent runs */}
+          <div>
+            <div className="text-[11px] font-semibold mb-2 flex items-center gap-1.5" style={{ color: 'var(--muted)' }}><Cpu size={12} /> 最近执行</div>
+            <div className="space-y-1.5">
+              {roomRuns.slice(0, 5).map((r) => {
+                const m = members.find((x) => x.id === r.memberId);
+                return (
+                  <details key={r.id} className="rounded-lg px-2.5 py-2 surface text-[11px]">
+                    <summary className="flex items-center justify-between cursor-pointer list-none">
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className={`dot ${r.status === 'done' ? 'dot-online' : r.status === 'running' ? 'dot-busy' : 'dot-offline'}`} style={r.status === 'error' ? { background: 'var(--rose)' } : {}} />
+                        <span className="truncate">{m?.name || '智能体'}</span>
+                      </span>
+                      <span className="font-mono text-[10px]" style={{ color: 'var(--dim)' }}>{r.status === 'running' ? '运行中' : `${(r.durationMs / 1000).toFixed(1)}s`}</span>
+                    </summary>
+                    {r.output && <div className="mt-2 pt-2 border-t text-xs" style={{ borderColor: 'var(--line)' }}><Markdown text={r.output.slice(0, 500)} /></div>}
+                  </details>
+                );
+              })}
+              {roomRuns.length === 0 && <div className="text-[11px] py-3 text-center" style={{ color: 'var(--dim)' }}>还没有执行记录，@ 一位成员试试吧</div>}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          {roomRuns.map((r) => {
+            const m = members.find((x) => x.id === r.memberId);
+            const color = r.status === 'done' ? 'var(--lime)' : r.status === 'running' ? 'var(--amber)' : r.status === 'error' ? 'var(--rose)' : 'var(--dim)';
+            return (
+              <div key={r.id} className="rounded-xl p-3 surface">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-semibold flex items-center gap-1.5"><span className="dot" style={{ background: color }} />{m?.name || '智能体'}</span>
+                  <span className="font-mono text-[10px]" style={{ color }}>{r.status === 'running' ? 'RUNNING' : r.status.toUpperCase()}</span>
+                </div>
+                <div className="text-[10.5px] mb-2 truncate" style={{ color: 'var(--dim)' }} title={r.prompt}>{r.triggerType} · {r.prompt.slice(0, 60)}</div>
+                {r.output && r.status !== 'running' && <div className="max-h-44 overflow-y-auto rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.25)' }}><Markdown text={r.output} /></div>}
+              </div>
+            );
+          })}
+          {roomRuns.length === 0 && <div className="text-center text-xs py-12" style={{ color: 'var(--dim)' }}>实时执行流空闲中</div>}
+        </div>
+      )}
+    </aside>
+  );
+}
