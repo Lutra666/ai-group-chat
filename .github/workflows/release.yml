@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --registry=https://registry.npmjs.org
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Run tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Create release zip
+        run: node scripts/make-release-zip.mjs --out release/NEXUS-${{ github.ref_name }}-windows-x64.zip
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.zip
+          generate_release_notes: true
