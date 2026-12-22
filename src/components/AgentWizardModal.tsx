@@ -8,6 +8,7 @@ import { api } from '../api';
 import { apiFetch, copyText } from '../utils/http';
 import { ConfirmDialog } from './Modal';
 import { QoderAuthCard } from './QoderAuthCard';
+import QRCode from 'qrcode';
 import type { LocalAgentInfo } from '../types';
 
 const TABS = [
@@ -83,6 +84,18 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
 
   // Remote package
   const [srvUrl, setSrvUrl] = useState(network?.primaryUrl || 'http://localhost:8787');
+  const [qrUrl, setQrUrl] = useState('');
+  const [qrError, setQrError] = useState(false);
+  const hubRootUrl = srvUrl.replace(/\/+$/, '');
+
+  useEffect(() => {
+    let mounted = true;
+    setQrError(false);
+    QRCode.toDataURL(hubRootUrl, { margin: 1, width: 200, color: { dark: '#1B1D23', light: '#FFFFFF' } })
+      .then((url) => { if (mounted) setQrUrl(url); })
+      .catch(() => { if (mounted) { setQrUrl(''); setQrError(true); } });
+    return () => { mounted = false; };
+  }, [hubRootUrl]);
   const [rName, setRName] = useState('隔壁电脑的Codex');
   const [rRole] = useState('远程研发');
   const [rAdapter, setRAdapter] = useState('codex');
@@ -541,6 +554,32 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                   </button>
                 </div>
                 <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>发给同一局域网的朋友，打开网页输入昵称即可直接在群里聊天并 @ 智能体</div>
+              </div>
+              <div
+                className="p-4 rounded-xl flex flex-col sm:flex-row items-center gap-4"
+                style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius)' }}
+              >
+                <div className="flex-shrink-0">
+                  {qrUrl ? (
+                    <img src={qrUrl} width={156} height={156} style={{ borderRadius: 8, background: '#fff', padding: 6, border: '1px solid var(--line)' }} alt="NEXUS 配对二维码" />
+                  ) : (
+                    <div className="flex items-center justify-center text-center text-[11px] p-2" style={{ width: 156, height: 156, borderRadius: 8, background: 'var(--input-bg)', border: '1px solid var(--line)', color: 'var(--muted)' }}>
+                      {qrError ? '二维码生成失败，请使用下方链接配对' : '正在生成二维码…'}
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-2 text-xs flex-1">
+                  <div className="font-bold text-sm">手机 APK / 相机扫码快速配对</div>
+                  <div className="leading-relaxed" style={{ color: 'var(--muted)' }}>
+                    手机安装 <code className="font-mono text-[11px]">NEXUS-Android-v1.0.apk</code> 后打开配对页点「扫码配对」，或用手机自带相机扫此二维码后选择 NEXUS 打开，即可实时查看群聊与对话。
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--dim)' }}>
+                    也可以直接点下方按钮下载 APK（若 APK 已由电脑端构建放在 download 目录时可用）
+                  </div>
+                  <div className="pt-1">
+                    <a href="/api/download/android-apk" download="NEXUS-Android-v1.0.apk" className="btn btn-sm"><Download size={13} /> 下载电脑端已打包 APK</a>
+                  </div>
+                </div>
               </div>
               <div className="p-4 rounded-xl surface space-y-3">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
