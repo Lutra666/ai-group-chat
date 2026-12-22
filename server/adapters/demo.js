@@ -67,6 +67,16 @@ function extractTopicParts(rawPrompt) {
     if (!keywords.includes(v)) keywords.push(v);
   };
 
+  const actionCmp = cleaned.match(/先做([^，。！？还是]{2,10})还是(?:先做)?([^，。！？]{2,10})/);
+  if (actionCmp) {
+    const a = actionCmp[1].trim();
+    const b = actionCmp[2].replace(/[？?]+$/, '').trim();
+    if (a.length >= 2 && b.length >= 2) {
+      pushKw(a); pushKw(b);
+      return { cleaned, keywords: keywords.slice(), mainPhrase: cleaned.replace(/[？?！!]+$/, '').slice(0, 24), k1: a, k2: b, k3: '落地成本' };
+    }
+  }
+
   const cmp = cleaned.match(/([一-龥A-Za-z0-9]{2,8})(?:好|更好|更合适|划算|值得)?还是([一-龥A-Za-z0-9]{2,8})(?:好|更好|更合适)?/);
   if (cmp) {
     const a = cmp[1].replace(/好$/, '');
@@ -115,8 +125,12 @@ function pickPeerHistory(context, member, prompt) {
     if (/^(?:⚔️|🤝|🎙️|🐝|👋|✅|⏹️)?\s*(?:串聊|对话开始|协同讨论|圆桌讨论|加入了群聊|已启动并行|已将目标拆解)/.test(content) || content.includes('加入了群聊') || content.includes('提到了「刚才')) continue;
     if (h.isSelf || (member.id && h.authorMemberId === member.id) || (h.name && h.name === member.name)) continue;
     if (content === String(prompt).trim() || (content.length >= 8 && String(prompt).includes(content))) continue;
-    const cleanClause = content.replace(/@[\w一-龥-]+/g, '').replace(/^刚才\s*\S+\s*提到「([^」]+)」.*/, '$1').split(/[，,；;]/)[0].trim();
-    const snippet = cleanClause.slice(0, 22);
+    const lines = content.split('\n').map((l) => l.trim()).filter(Boolean);
+    const bullet = lines.find((l) => /^-\s+\*\*/.test(l));
+    let rawClause = bullet ? bullet.replace(/^-\s+\*\*[^*]+\*\*[：:]\s*/, '') : content;
+    rawClause = rawClause.replace(/@[\w一-龥-]+/g, '').replace(/^刚才\s*\S+\s*提到「([^」]+)」.*/, '$1');
+    if (!bullet) rawClause = rawClause.replace(/^(?:从用户场景看|我理解)[，,]?/, '').split(/[，,；;]/)[0].trim();
+    const snippet = rawClause.split(/[，,；;]/)[0].replace(/[。；]+$/,'').slice(0, 26);
     if (!snippet) continue;
     return { name: h.name || h.author?.name || '前面同学', snippet };
   }
@@ -129,6 +143,42 @@ function buildContextualReply(member, prompt, context = {}) {
   const tag = role + name;
   const { cleaned, k1, k2, k3, mainPhrase } = extractTopicParts(prompt);
   const peer = pickPeerHistory(context, member, prompt);
+  const myTurnCount = (Array.isArray(context?.history) ? context.history : [])
+    .filter((h) => h && (h.isSelf || h.name === name || (member.id && h.authorMemberId === member.id))).length;
+  if (myTurnCount >= 1 && peer) {
+    const v = myTurnCount % 2;
+    if (/产品|规划|经理|PM/i.test(tag)) {
+      return v === 1
+        ? [
+            `接着刚才 ${peer.name} 说的「${peer.snippet}」，「${peer.snippet}」这个判断方向我认可，但我不完全同意直接按这个顺序全量投入。围绕${k1}和${k2}，我更建议用两周小范围试点来定胜负，而不是靠拍脑袋。`,
+            `- **先用对照试点说话**：找两组真实用户分别试${k1}和${k2}的最简版，只看次周留存和核心动作完成率，数据差就直接砍掉弱的一边。`,
+            `- **修正我上一轮的观点**：之前我把${k1}的闭环想得太简单了，实际操作里用户首次进入的前三步引导如果漏了，后续留存数字会失真。`,
+            `- **控制范围**：这一轮我们只定义可量化的通过线（比如核心动作完成率 > 60%），达到线再谈扩展。`,
+            `${peer.name}，如果按这个试点标准，你觉得${k2}那边最容易卡在哪一环？`,
+          ].join('\n\n')
+        : [
+            `顺着刚才 ${peer.name} 的「${peer.snippet}」再往前推一步：现在争议点其实不在${k1}还是${k2}本身，而在谁先形成可持续的使用习惯。结合 ${peer.name} 提到的「${peer.snippet}」，我建议把方案收敛成一条主线加一个可关闭的实验入口。`,
+            `- **主线收敛**：默认界面只突出${k1}的主路径，${k2}收进次级入口观察自然点击率，避免两个入口互相抢注意力。`,
+            `- **风险兜底**：提前埋好点选来源和流失原因，两周后看数据再决定是否把${k2}提为主路径，而不是反复来回改方向。`,
+            `这一步落地后，我建议请评审同学直接盯试点期间有没有刷量或异常打卡，保证我们看到的是真数据。`,
+          ].join('\n\n');
+    }
+    return v === 1
+      ? [
+          `接着刚才 ${peer.name} 说的「${peer.snippet}」往下拆，但有一点想纠偏：架构上如果一开始就把${k1}和${k2}耦合在一个模块里，后面想对照试验时拆都拆不开。`,
+          `- **边界重划**：把${k1}的核心状态做成独立接口，${k2}先实现为同一接口下的第二种策略，主流程只依赖抽象层，改优先级时不用重写业务代码。`,
+          `- **回应上一轮方案**：上一轮我建议先冻结接口签名，这在试点阶段反而太僵——试点期接口应保持小步兼容演进，只冻结数据主键和事件格式即可。`,
+          `- **落地动作**：先用 feature flag 包住${k2}分支，默认关闭，实验组按用户白名单开启。`,
+          `${peer.name}，按这个解耦方式，你那边最担心的状态同步问题是不是就缓解大半了？`,
+        ].join('\n\n')
+      : [
+          `再补一个工程落地层面的具体顾虑，回应 ${peer.name} 的「${peer.snippet}」：试点想法没问题，但如果两套策略同时在线，日志和指标口径必须先统一，否则数据根本没法对比。`,
+          `- **指标口径统一**：不管是走${k1}还是${k2}，上报的统一事件名、触发时机和分桶字段先定死，避免两套实现各埋各的点。`,
+          `- **回滚开关**：实验分支必须带一键切回主策略的开关，一旦异常率超过阈值自动关闭${k2}流量。`,
+          `这两点补上后，我这边就没阻塞问题了，可以按白名单灰度先跑起来。`,
+        ].join('\n\n');
+  }
+
   const bridge = peer ? `刚才 ${peer.name} 提到「${peer.snippet}」，我顺着这个思路补一点：\n` : '';
   const hash = [...mainPhrase].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
 
