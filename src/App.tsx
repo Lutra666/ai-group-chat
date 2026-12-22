@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpen, Columns3, Hash, MessageSquare } from 'lucide-react';
+import { BookOpen, Columns3, MessageSquare } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
 import { Topbar } from './components/Topbar';
 import { Sidebar } from './components/Sidebar';
@@ -13,29 +13,41 @@ import { SwarmModal } from './components/SwarmModal';
 import { MemoryModal } from './components/MemoryModal';
 import { SearchModal } from './components/SearchModal';
 import { BackupModal } from './components/BackupModal';
+import { DialogueModal } from './components/DialogueModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 
 function Workspace() {
-  const { ready, view, setView, tasks, activeRoomId, activeChannelId, channels, messages } = useStore();
+  const { ready, view, setView, tasks, activeRoomId, channels, messages } = useStore();
   const [wizard, setWizard] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'local' });
   const [swarmOpen, setSwarmOpen] = useState(false);
-  const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup'>(null);
+  const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup' | 'dialogue' | 'shortcuts'>(null);
   const [invitePreset, setInvitePreset] = useState('');
 
   useEffect(() => {
     const onMem = () => setAuxModal('memory');
     const onSearch = () => setAuxModal('search');
     const onBackup = () => setAuxModal('backup');
+    const onDialogue = () => setAuxModal('dialogue');
+    const onShortcuts = () => setAuxModal('shortcuts');
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setAuxModal('search'); }
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && tag !== 'INPUT' && tag !== 'TEXTAREA' && !(e.target as HTMLElement)?.isContentEditable) {
+        e.preventDefault(); setAuxModal('shortcuts');
+      }
     };
     window.addEventListener('nexus:open-memory', onMem);
     window.addEventListener('nexus:open-search', onSearch);
     window.addEventListener('nexus:open-backup', onBackup);
+    window.addEventListener('nexus:open-dialogue', onDialogue);
+    window.addEventListener('nexus:open-shortcuts', onShortcuts);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('nexus:open-memory', onMem);
       window.removeEventListener('nexus:open-search', onSearch);
       window.removeEventListener('nexus:open-backup', onBackup);
+      window.removeEventListener('nexus:open-dialogue', onDialogue);
+      window.removeEventListener('nexus:open-shortcuts', onShortcuts);
       window.removeEventListener('keydown', onKey);
     };
   }, []);
@@ -56,8 +68,6 @@ function Workspace() {
     return messages.filter((m) => fids.has(m.channelId) && (m.kind === 'post' || (!m.replyToId && !m.parentId && m.kind !== 'reply' && m.kind !== 'system' && m.kind !== 'task_event'))).length;
   }, [channels, messages, activeRoomId]);
 
-  const activeCh = channels.find((c) => c.id === activeChannelId);
-
   return (
     <div className="app-shell">
       <Topbar onOpenWizard={openWizard} onOpenSwarm={() => setSwarmOpen(true)} />
@@ -65,8 +75,8 @@ function Workspace() {
         <Sidebar onOpenWizard={openWizard} />
 
         <main className="flex-1 min-w-0 flex flex-col h-full border-r" style={{ borderColor: 'var(--line)', background: 'var(--bg)' }}>
-          <div className="px-5 pt-2.5 pb-0 flex items-center justify-between gap-3 border-b" style={{ borderColor: 'var(--line)', background: 'var(--panel)' }}>
-            <div className="flex items-center gap-1.5">
+          <div className="px-5 flex items-center justify-between gap-3 border-b" style={{ borderColor: 'var(--line)', background: 'var(--bg)', height: 44, flexShrink: 0 }}>
+            <div className="flex items-center gap-1 h-full">
               {[
                 { id: 'chat', label: '群聊消息', icon: MessageSquare, badge: null },
                 { id: 'forum', label: '论坛广场', icon: BookOpen, badge: forumPostsCount },
@@ -75,26 +85,23 @@ function Workspace() {
                 const Icon = t.icon;
                 const on = view === t.id;
                 return (
-                  <button key={t.id} onClick={() => setView(t.id as any)} className="relative flex items-center gap-1.5 px-4 py-3 text-[13px] font-semibold transition-colors" style={{ color: on ? 'var(--text)' : 'var(--muted)', background: 'transparent', border: 0 }}>
-                    <Icon size={15} color={on ? 'var(--accent)' : undefined} />
+                  <button key={t.id} onClick={() => setView(t.id as any)} className="relative flex items-center gap-1.5 px-3.5 h-full text-[13px] font-medium transition-colors" style={{ color: on ? 'var(--text)' : 'var(--muted)', background: 'transparent', border: 0 }}>
+                    <Icon size={14} color={on ? 'var(--accent)' : undefined} />
                     <span>{t.label}</span>
                     {t.badge !== null && <span className="font-mono text-[10px] px-1.5 rounded-full" style={{ background: on ? 'var(--accent-soft)' : 'var(--card-hover)', color: on ? 'var(--accent)' : 'var(--muted)' }}>{t.badge}</span>}
-                    {on && <motion.div layoutId="view-underline" className="absolute bottom-0 left-3 right-3 rounded-full" style={{ height: 3, background: 'var(--accent)' }} />}
+                    {on && <motion.div layoutId="view-underline" className="absolute bottom-0 left-3 right-3" style={{ height: 2, background: 'var(--accent)' }} />}
                   </button>
                 );
               })}
-            </div>
-            <div className="hidden md:flex items-center gap-2 text-[11px] font-mono pb-2" style={{ color: 'var(--dim)' }}>
-              <Hash size={11} />
-              {view === 'board' ? 'WORKFLOW / KANBAN' : view === 'forum' ? 'FORUM / TOPICS' : `CHAT / ${activeCh?.name || 'channel'}`}
             </div>
           </div>
 
           <div className="flex-1 min-h-0 relative">
             {!ready ? (
-              <div className="h-full flex flex-col items-center justify-center gap-3" style={{ color: 'var(--muted)' }}>
-                <div className="w-11 h-11 rounded-xl flex items-center justify-center font-display font-bold text-xl" style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent-line)', color: 'var(--accent)' }}>N</div>
-                <div className="text-xs font-mono tracking-widest">CONNECTING TO NEXUS…</div>
+              <div className="h-full flex flex-col items-center justify-center gap-3 px-6">
+                <div className="surface animate-pulse" style={{ width: 320, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
+                <div className="surface animate-pulse" style={{ width: 420, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
+                <div className="surface animate-pulse" style={{ width: 260, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
               </div>
             ) : (
               <>
@@ -114,6 +121,8 @@ function Workspace() {
       {auxModal === 'memory' && <MemoryModal onClose={() => setAuxModal(null)} />}
       {auxModal === 'search' && <SearchModal onClose={() => setAuxModal(null)} />}
       {auxModal === 'backup' && <BackupModal onClose={() => setAuxModal(null)} />}
+      {auxModal === 'dialogue' && <DialogueModal onClose={() => setAuxModal(null)} />}
+      {auxModal === 'shortcuts' && <ShortcutsModal onClose={() => setAuxModal(null)} />}
       <Toasts />
     </div>
   );
