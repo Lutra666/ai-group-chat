@@ -28,7 +28,7 @@ export function seedWorkspace(store) {
   });
   store.createMessage({
     roomId: room.id, channelId: hall.id, authorMemberId: demos[0].id, kind: 'chat',
-    content: '已就绪。需要讨论需求优先级或拆解任务时，直接 @ 我或点击顶部的蜂群并行协作即可。',
+    content: '已就绪。需要讨论需求优先级或拆解任务时，直接 @ 我即可；也可以在右上角「更多」菜单中发起蜂群并行协作。',
   });
 
   store.createMessage({

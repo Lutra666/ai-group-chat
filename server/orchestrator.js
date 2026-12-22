@@ -65,7 +65,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
 
   function roomHistory(roomId, excludeId, channelId) {
     return store.listMessages({ roomId, limit: 100 })
-      .filter((m) => m.id !== excludeId && !m.metadata?.streaming && m.kind !== 'task_event')
+      .filter((m) => m.id !== excludeId && !m.metadata?.streaming && m.kind !== 'task_event' && m.kind !== 'system')
       .filter((m) => !channelId || m.channelId === channelId)
       .slice(-22)
       .map((m) => ({

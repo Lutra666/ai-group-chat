@@ -86,8 +86,8 @@ describe('dialogue manager', () => {
 
     const messages = ctx.store.listMessages(ctx.group.id, { limit: 50 });
     const systemTexts = messages.filter((m) => m.kind === 'system').map((m) => m.content);
-    expect(systemTexts.some((t) => t.includes('⚔️ 观点交锋开始') && t.includes('远程优先还是坐班好'))).toBe(true);
-    expect(systemTexts.filter((t) => t.includes('🏁 串聊结束'))).toHaveLength(1);
+    expect(systemTexts.some((t) => t.includes('对话开始') && t.includes('远程优先还是坐班好'))).toBe(true);
+    expect(systemTexts.filter((t) => t.includes('对话结束（共'))).toHaveLength(1);
   });
 
   it('pauses subsequent turns and stops cleanly without further runMember calls or duplicate finish notices', async () => {

@@ -70,7 +70,7 @@ export function createDialogueManager({ store, orchestrator, broadcast = () => {
       postSystem(
         state.roomId,
         state.channelId,
-        `对话结束（共 ${state.turnsDone} 次发言）｜🏁 串聊结束`,
+        `对话结束（共 ${state.turnsDone} 次发言）`,
       );
     }
     broadcastState(state.roomId, state);
@@ -249,7 +249,7 @@ export function createDialogueManager({ store, orchestrator, broadcast = () => {
       roomId,
       chId,
       normalizedMode === 'debate'
-        ? `串聊开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮（⚔️ 观点交锋开始）`
+        ? `对话开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮（对话开始）`
         : `协同讨论开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮`,
     );
     broadcastState(roomId, state);

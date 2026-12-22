@@ -270,6 +270,7 @@ button { cursor: pointer; }
 }
 .app-shell::before, .app-shell::after { display: none; }
 .app-shell > * { position: relative; z-index: 1; }
+.app-shell > header.topbar-bar { position: relative; z-index: 45; }
 
 .font-display { font-family: var(--font-display); letter-spacing: var(--display-tracking); }
 .font-mono { font-family: var(--font-mono); }

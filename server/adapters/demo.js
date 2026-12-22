@@ -61,23 +61,30 @@ function extractTopicParts(rawPrompt) {
 
   const keywords = [];
   const pushKw = (kw) => {
-    const v = String(kw || '').trim();
-    if (v.length < 2 || v.length > 20) return;
+    const v = String(kw || '').replace(/^[的是]+|[的了]+$/g, '').trim();
+    if (v.length < 2 || v.length > 14) return;
     if (STOPWORDS.has(v.toLowerCase()) || STOPWORDS.has(v)) return;
     if (!keywords.includes(v)) keywords.push(v);
   };
 
+  const cmp = cleaned.match(/([一-龥A-Za-z0-9]{2,8})(?:好|更好|更合适|划算|值得)?还是([一-龥A-Za-z0-9]{2,8})(?:好|更好|更合适)?/);
+  if (cmp) {
+    const a = cmp[1].replace(/好$/, '');
+    const b = cmp[2].replace(/好$/, '');
+    if (a.length >= 2 && b.length >= 2) {
+      pushKw(a); pushKw(b);
+      const cleanQ = cleaned.replace(/[？?！!]+$/, '');
+      return { cleaned, keywords: keywords.slice(), mainPhrase: cleanQ.slice(0, 20), k1: a, k2: b, k3: '落地成本' };
+    }
+  }
+
   for (const seg of segments) {
-    for (const run of seg.split(/(?:的|和|与|及|或|在|对|把|让|向|从|到|里|中|是|给)/).filter(Boolean)) {
+    for (const run of seg.split(/(?:还是|或者|以及|的|和|与|及|或|在|对|把|让|向|从|到|里|中|是|给|用|做)/).filter(Boolean)) {
       if (!/[一-龥]/.test(run)) continue;
       const pieces = run.split(STOP_SPLIT_RE).filter((p) => p.length >= 2);
       for (const piece of pieces) {
-        if (piece.length <= 6) {
-          pushKw(piece);
-        } else {
-          for (let i = 0; i + 4 <= piece.length; i += 4) pushKw(piece.slice(i, i + 4));
-          if (piece.length % 4 !== 0) pushKw(piece.slice(piece.length - 4));
-        }
+        const trimmed = piece.replace(/^(?:请给出|帮我|请|麻烦|聊聊|讨论下|分析一下|谈谈|讨论)/, '').replace(/[吗呢吧啊呀]+$/, '').trim();
+        pushKw(trimmed);
       }
     }
     for (const m of seg.match(/[a-zA-Z][a-zA-Z0-9_+#.-]{1,}/g) || []) pushKw(m);
@@ -85,17 +92,17 @@ function extractTopicParts(rawPrompt) {
 
   const phrases = [];
   for (const seg of segments) {
-    const cleanSeg = seg.replace(/^(?:请给出|帮我|请|麻烦|聊聊|讨论下|分析一下)+/, '').trim();
-    if (cleanSeg.length < 2 || STOPWORDS.has(cleanSeg)) continue;
-    phrases.push(cleanSeg.slice(0, 18));
+    const cleanSeg = seg.replace(/^(?:请给出|帮我|请|麻烦|聊聊|讨论下|分析一下)+/, '').replace(/[吗呢吧？?]+$/g, '').trim();
+    if (cleanSeg.length < 2 || cleanSeg.length > 14 || STOPWORDS.has(cleanSeg)) continue;
+    phrases.push(cleanSeg);
     if (phrases.length >= 4) break;
   }
 
   const kw = keywords.slice(0, 5);
-  const mainPhrase = phrases[0] || kw.slice(0, 2).join('、') || cleaned.slice(0, 16) || '当前讨论的问题';
+  const mainPhrase = phrases[0] || kw.slice(0, 2).join('与') || cleaned.replace(/[？?]+$/, '').slice(0, 16) || '当前讨论的问题';
   const k1 = kw[0] || mainPhrase;
-  const k2 = kw.find((k) => k !== k1 && k !== mainPhrase) || phrases[1] || k1;
-  const k3 = kw.find((k) => k !== k1 && k !== k2) || phrases[2] || '边界兜底';
+  const k2 = kw.find((k) => k !== k1 && k !== mainPhrase) || phrases.find((p) => p !== mainPhrase) || '落地效果';
+  const k3 = kw.find((k) => k !== k1 && k !== k2) || '边界兜底';
   return { cleaned, keywords: kw, mainPhrase, k1, k2, k3 };
 }
 
@@ -105,9 +112,11 @@ function pickPeerHistory(context, member, prompt) {
     const h = history[i];
     const content = String(h?.content || '').replace(/\s+/g, ' ').trim();
     if (!content || content.includes('正在思考与执行')) continue;
+    if (/^(?:⚔️|🤝|🎙️|🐝|👋|✅|⏹️)?\s*(?:串聊|对话开始|协同讨论|圆桌讨论|加入了群聊|已启动并行|已将目标拆解)/.test(content) || content.includes('加入了群聊') || content.includes('提到了「刚才')) continue;
     if (h.isSelf || (member.id && h.authorMemberId === member.id) || (h.name && h.name === member.name)) continue;
     if (content === String(prompt).trim() || (content.length >= 8 && String(prompt).includes(content))) continue;
-    const snippet = content.replace(/@[\w一-龥-]+/g, '').trim().slice(0, 28);
+    const cleanClause = content.replace(/@[\w一-龥-]+/g, '').replace(/^刚才\s*\S+\s*提到「([^」]+)」.*/, '$1').split(/[，,；;]/)[0].trim();
+    const snippet = cleanClause.slice(0, 22);
     if (!snippet) continue;
     return { name: h.name || h.author?.name || '前面同学', snippet };
   }
