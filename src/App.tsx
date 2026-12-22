@@ -15,6 +15,7 @@ import { SearchModal } from './components/SearchModal';
 import { BackupModal } from './components/BackupModal';
 import { DialogueModal } from './components/DialogueModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { MobileApp } from './mobile/MobileApp';
 import { AdminUnlockModal } from './components/AdminUnlockModal';
 import { ToolGatewaySettings } from './components/ToolGatewaySettings';
 
@@ -158,6 +159,31 @@ function Toasts() {
   );
 }
 
+function RootSwitch() {
+  const computeMobile = () => typeof window !== 'undefined' && (
+    window.innerWidth <= 820 ||
+    window.location.pathname.startsWith('/m') ||
+    new URLSearchParams(window.location.search).get('mobile') === '1'
+  );
+  const [isMobile, setIsMobile] = useState(computeMobile);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(computeMobile());
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+  return (
+    <>
+      <AdminUnlockModal />
+      {isMobile ? <MobileApp /> : <Workspace />}
+    </>
+  );
+}
+
 export default function App() {
-  return <StoreProvider><Workspace /></StoreProvider>;
+  return <StoreProvider><RootSwitch /></StoreProvider>;
 }
