@@ -9,16 +9,16 @@ import { runCli, detectLocalAgents } from './cli.js';
 
 async function runWebhook(member, prompt, context = {}) {
   if (!member.webhookUrl) return { text: 'Webhook 地址未配置', meta: { ok: false } };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), member.config?.timeoutMs || 60000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), member.config?.timeoutMs || 60000);
+    const signal = context.signal ? AbortSignal.any([controller.signal, context.signal]) : controller.signal;
     const res = await fetch(member.webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(member.config?.webhookToken ? { Authorization: `Bearer ${member.config.webhookToken}` } : {}) },
       body: JSON.stringify({ event: 'invoke', member: { id: member.id, name: member.name, roleTitle: member.roleTitle }, prompt, context }),
-      signal: controller.signal,
+      signal,
     });
-    clearTimeout(timer);
     if (!res.ok) return { text: `Webhook 返回 HTTP ${res.status}`, meta: { ok: false } };
     const ct = res.headers.get('content-type') || '';
     if (ct.includes('json')) {
@@ -28,6 +28,8 @@ async function runWebhook(member, prompt, context = {}) {
     return { text: await res.text(), meta: { ok: true, adapter: 'webhook' } };
   } catch (e) {
     return { text: `Webhook 调用失败：${e.message}`, meta: { ok: false, error: e.message } };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

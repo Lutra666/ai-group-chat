@@ -13,6 +13,7 @@ import { registerGuestRoutes } from './guest.js';
 import { registerMemoryRoutes } from './memory.js';
 import { registerBackupRoutes } from './backup.js';
 import { registerAgentKitRoutes } from './agent-kit.js';
+import { createDialogueManager } from './dialogue.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
 import { detectLocalAgents, runCli } from './adapters/cli.js';
@@ -21,6 +22,11 @@ import { testOpenAIConnection } from './adapters/openai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
+const UNHANDLED_GUARD_KEY = Symbol.for('nexus.unhandledRejectionGuard');
+if (!globalThis[UNHANDLED_GUARD_KEY]) {
+  globalThis[UNHANDLED_GUARD_KEY] = true;
+  process.on('unhandledRejection', (err) => console.error('[nexus] unhandledRejection:', err?.message || err));
+}
 
 function getLanAddresses(port) {
   const nets = os.networkInterfaces();
@@ -49,39 +55,73 @@ export async function startServer(options = {}) {
     if (seeded?.room && store.listRooms().length === 1 && options.forceEmpty) store.db.exec('DELETE FROM rooms');
   }
 
+  const adminToken = crypto.randomBytes(24).toString('hex');
+  const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress);
+  const hasAdmin = (req) => isLoopback(req) || req.get('X-Admin-Token') === adminToken;
+  const adminGuard = (req, res, next) => {
+    if (!hasAdmin(req)) return res.status(403).json({ ok: false, error: '需要管理权限，请在本机控制台操作或提供管理令牌' });
+    next();
+  };
+
   const app = express();
   app.use(express.json({ limit: '25mb' }));
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Actor-Id');
+    const origin = req.get('Origin');
+    if (origin) {
+      let allowed = false;
+      try {
+        const u = new URL(origin);
+        if (u.host === (req.get('host') || '') || u.hostname === 'localhost' || u.hostname === '127.0.0.1') allowed = true;
+      } catch {}
+      if (!allowed) {
+        if (req.method === 'OPTIONS') return res.status(403).json({ ok: false, error: '跨源预检被拒绝' });
+      } else {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Actor-Id,X-Admin-Token');
+      }
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Actor-Id');
+    }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
 
   const clientWss = new WebSocketServer({ noServer: true });
   const broadcast = (type, payload = {}) => {
-    const data = JSON.stringify({ type, ...payload, ts: now() });
+    const full = JSON.stringify({ type, ...payload, ts: now() });
+    const safe = (!payload || !payload.room) ? null : JSON.stringify({ ...payload, room: { ...payload.room, inviteToken: undefined }, type, ts: now() });
     for (const ws of clientWss.clients) {
-      if (ws.readyState === WebSocket.OPEN) { try { ws.send(data); } catch {} }
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      try { ws.send(safe !== null && !ws._isLoopback ? safe : full); } catch {}
     }
   };
-  clientWss.on('connection', (ws) => {
+  clientWss.on('connection', (ws, req) => {
+    ws._isLoopback = req ? isLoopback(req) : true;
     try { ws.send(JSON.stringify({ type: 'hello', ts: now() })); } catch {}
   });
 
   // Bridge job queue for pure HTTP agents (Python / custom frameworks / webhooks)
   const bridgeQueues = new Map(); // memberId -> Array<job>
   const bridgeWaiters = new Map(); // memberId -> Set<fn>
-  const bridgeResolvers = new Map(); // jobId -> { resolve, timer }
+  const bridgeResolvers = new Map(); // jobId -> { resolve, timer, cleanup }
+  const activePollAborts = new Set();
 
   function notifyBridgeWaiters(memberId) {
     const set = bridgeWaiters.get(memberId);
     if (set) for (const fn of [...set]) fn();
   }
 
-  function enqueueBridgeJob(member, prompt, context) {
+  function enqueueBridgeJob(member, prompt, context = {}) {
     return new Promise((resolve) => {
+      const signal = context.signal;
+      if (signal?.aborted) {
+        resolve({ text: '执行已终止', meta: { ok: false, cancelled: true } });
+        return;
+      }
       const job = {
         id: `job_${crypto.randomBytes(8).toString('hex')}`,
         memberId: member.id, runId: context.runId,
@@ -91,13 +131,27 @@ export async function startServer(options = {}) {
       const list = bridgeQueues.get(member.id) || [];
       list.push(job);
       bridgeQueues.set(member.id, list);
-      const timer = setTimeout(() => {
+      const cleanup = () => {
+        clearTimeout(timer);
         bridgeResolvers.delete(job.id);
         const q = bridgeQueues.get(member.id) || [];
-        bridgeQueues.set(member.id, q.filter((j) => j.id !== job.id));
+        const filtered = q.filter((j) => j.id !== job.id);
+        if (filtered.length) bridgeQueues.set(member.id, filtered);
+        else bridgeQueues.delete(member.id);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        if (!bridgeResolvers.has(job.id)) return;
+        cleanup();
+        resolve({ text: '执行已终止', meta: { ok: false, cancelled: true } });
+      };
+      const timer = setTimeout(() => {
+        if (!bridgeResolvers.has(job.id)) return;
+        cleanup();
         resolve({ text: '外部智能体领取或执行任务超时（180s），请检查对方轮询进程是否在线。', meta: { ok: false } });
       }, 180000);
-      bridgeResolvers.set(job.id, { resolve, timer });
+      bridgeResolvers.set(job.id, { resolve, timer, cleanup });
+      signal?.addEventListener('abort', onAbort, { once: true });
       notifyBridgeWaiters(member.id);
     });
   }
@@ -114,10 +168,23 @@ export async function startServer(options = {}) {
 
   const orchestrator = createOrchestrator({ store, broadcast, externalRunner });
   const swarmManager = createSwarmManager({ store, orchestrator, broadcast });
+  const dialogueManager = createDialogueManager({ store, orchestrator, broadcast });
+
+  app.get('/api/rooms/:id/dialogue', (req, res) => res.json({ ok: true, state: dialogueManager.getState(req.params.id) }));
+  app.post('/api/rooms/:id/dialogue/start', (req, res) => {
+    const b = req.body || {};
+    try { res.json({ ok: true, state: dialogueManager.startDialogue({ ...b, roomId: req.params.id }) }); }
+    catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+  });
+  app.post('/api/rooms/:id/dialogue/action', (req, res) => {
+    const b = req.body || {};
+    try { res.json({ ok: true, state: dialogueManager.action(req.params.id, b.action) }); }
+    catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+  });
 
   registerGuestRoutes(app, { store, broadcast, orchestrator });
   registerMemoryRoutes(app, { store, broadcast });
-  registerBackupRoutes(app, { store, broadcast });
+  registerBackupRoutes(app, { store, broadcast, hasAdmin });
   registerAgentKitRoutes(app, { store, broadcast, port: options.port ?? Number(process.env.PORT || 8787) });
 
   app.post('/api/runs/:id/cancel', (req, res) => {
@@ -141,7 +208,8 @@ export async function startServer(options = {}) {
 
   app.get('/api/swarms', (req, res) => res.json({ swarms: swarmManager.listSwarms(String(req.query.roomId || '')) }));
   app.post('/api/rooms/:id/swarms', async (req, res) => {
-    try { res.json({ ok: true, swarm: await swarmManager.startSwarm({ roomId: req.params.id, ...req.body }) }); }
+    const b = req.body || {};
+    try { res.json({ ok: true, swarm: await swarmManager.startSwarm({ ...b, roomId: req.params.id }) }); }
     catch (e) { res.status(400).json({ ok: false, error: e.message }); }
   });
 
@@ -154,21 +222,24 @@ export async function startServer(options = {}) {
     const actualPort = httpServer.address()?.port || port;
     const net = getLanAddresses(actualPort);
     const room = getFirstRoom();
-    res.json({ ...net, httpUrls: [...net.urls, `http://localhost:${actualPort}`], port: actualPort, inviteCode: room?.inviteCode, inviteToken: room?.inviteToken });
+    res.json({ ...net, httpUrls: [...net.urls, `http://localhost:${actualPort}`], port: actualPort, inviteCode: room?.inviteCode, ...(isLoopback(req) ? { inviteToken: room?.inviteToken } : {}) });
   });
 
   app.get('/api/bootstrap', (req, res) => {
-    const rooms = store.listRooms();
-    const channels = rooms.flatMap((r) => store.listChannels(r.id));
-    const members = rooms.flatMap((r) => store.listMembers(r.id));
-    const tasks = rooms.flatMap((r) => store.listTasks(r.id));
-    const messages = rooms.flatMap((r) => store.listMessages({ roomId: r.id, limit: 500 }));
-    const runs = rooms.flatMap((r) => store.listRuns(r.id, 40));
+    const local = isLoopback(req);
+    const allRooms = store.listRooms();
+    const rooms = local ? allRooms : allRooms.map((r) => ({ ...r, inviteToken: undefined }));
+    const channels = allRooms.flatMap((r) => store.listChannels(r.id));
+    const members = allRooms.flatMap((r) => store.listMembers(r.id));
+    const tasks = allRooms.flatMap((r) => store.listTasks(r.id));
+    const messages = allRooms.flatMap((r) => store.listMessages({ roomId: r.id, limit: 500 }));
+    const runs = allRooms.flatMap((r) => store.listRuns(r.id, 40));
     const primaryRoom = rooms[0];
     const actualPort = httpServer.address()?.port || port;
     res.json({
       rooms, channels, members, tasks, messages, runs,
       room: primaryRoom || null,
+      ...(local ? { adminToken } : {}),
       humanMember: primaryRoom ? humanFor(primaryRoom.id) : null,
       roundtable: primaryRoom ? orchestrator.getRoundtableState(primaryRoom.id) : null,
       network: { ...getLanAddresses(actualPort), inviteCode: primaryRoom?.inviteCode },
@@ -176,15 +247,17 @@ export async function startServer(options = {}) {
   });
 
   app.get('/api/rooms', (req, res) => res.json(store.listRooms()));
-  app.post('/api/rooms', (req, res) => {
-    const room = store.createRoom(req.body || {});
-    store.createChannel({ roomId: room.id, kind: 'group', name: '作战大厅' });
-    store.createChannel({ roomId: room.id, kind: 'forum', name: '讨论广场' });
+  app.post('/api/rooms', adminGuard, (req, res) => {
+    const b = req.body || {};
+    const room = store.createRoom(b);
+    const ch1 = store.createChannel({ roomId: room.id, kind: 'group', name: '作战大厅' });
+    const ch2 = store.createChannel({ roomId: room.id, kind: 'forum', name: '讨论广场' });
+    for (const ch of [ch1, ch2]) broadcast('channel.created', { channel: ch });
     humanFor(room.id);
     broadcast('room.updated', { room, created: true });
     res.json(room);
   });
-  app.patch('/api/rooms/:id', (req, res) => {
+  app.patch('/api/rooms/:id', adminGuard, (req, res) => {
     const room = store.updateRoom(req.params.id, req.body || {});
     if (!room) return res.status(404).json({ error: '房间不存在' });
     broadcast('room.updated', { room });
@@ -192,25 +265,25 @@ export async function startServer(options = {}) {
   });
 
   app.get('/api/rooms/:id/channels', (req, res) => res.json(store.listChannels(req.params.id)));
-  app.post('/api/rooms/:id/channels', (req, res) => {
-    const ch = store.createChannel({ ...req.body, roomId: req.params.id });
+  app.post('/api/rooms/:id/channels', adminGuard, (req, res) => {
+    const ch = store.createChannel({ ...(req.body || {}), roomId: req.params.id });
     broadcast('channel.created', { channel: ch });
     res.json(ch);
   });
 
   app.get('/api/rooms/:id/members', (req, res) => res.json(store.listMembers(req.params.id)));
-  app.post('/api/rooms/:id/members', (req, res) => {
-    const m = store.createMember({ ...req.body, roomId: req.params.id });
+  app.post('/api/rooms/:id/members', adminGuard, (req, res) => {
+    const m = store.createMember({ ...(req.body || {}), roomId: req.params.id });
     broadcast('member.updated', { member: m, created: true });
     res.json(m);
   });
-  app.patch('/api/members/:id', (req, res) => {
+  app.patch('/api/members/:id', adminGuard, (req, res) => {
     const m = store.updateMember(req.params.id, req.body || {});
     if (!m) return res.status(404).json({ error: '成员不存在' });
     broadcast('member.updated', { member: m });
     res.json(m);
   });
-  app.delete('/api/members/:id', (req, res) => {
+  app.delete('/api/members/:id', adminGuard, (req, res) => {
     const m = store.getMember(req.params.id);
     store.deleteMember(req.params.id);
     broadcast('member.deleted', { memberId: req.params.id, roomId: m?.roomId });
@@ -225,7 +298,7 @@ export async function startServer(options = {}) {
     agents.push({ type: 'qoder', label: 'Qoder CN', command: qScript || 'qoderclicn', available: !!qScript, version: qScript ? '本地 qoderclicn（首次需 login 授权）' : '未安装' });
     res.json({ agents, checkedAt: now() });
   });
-  app.post('/api/agents/test-openai', async (req, res) => {
+  app.post('/api/agents/test-openai', adminGuard, async (req, res) => {
     try { res.json(await testOpenAIConnection(req.body || {})); }
     catch (e) { res.status(400).json({ ok: false, error: e.message }); }
   });
@@ -233,35 +306,52 @@ export async function startServer(options = {}) {
   app.get('/api/channels/:id/messages', (req, res) => {
     res.json(store.listMessages(req.params.id, { limit: 300 }));
   });
+  const resolveAuthorId = (req, b, roomId) => {
+    const roomMembers = store.listMembers(roomId);
+    const fallbackHuman = roomMembers.find((m) => m.source === 'human') || humanFor(roomId);
+    const raw = b.authorMemberId !== undefined ? b.authorMemberId : req.get('X-Actor-Id');
+    if (raw === undefined || raw === null || raw === '') return { authorId: fallbackHuman.id };
+    if (typeof raw !== 'string') return { error: 'authorMemberId 必须是字符串' };
+    if (!roomMembers.some((m) => m.id === raw)) return { error: 'authorMemberId 不是本房间有效成员' };
+    return { authorId: raw };
+  };
+  const asyncOrch = (fn) => setImmediate(() => {
+    Promise.resolve().then(fn).catch((e) => console.error('[nexus async]', e?.message || e));
+  });
+
   app.post('/api/channels/:id/messages', (req, res) => {
+    const b = req.body || {};
     const ch = store.getChannel(req.params.id);
     if (!ch) return res.status(404).json({ error: '频道不存在' });
-    const content = String(req.body.content || '').trim();
+    const content = (typeof b.content === 'string' ? b.content : b.content == null ? '' : String(b.content)).trim();
     if (!content) return res.status(400).json({ error: '消息内容不能为空' });
-    const authorId = req.body.authorMemberId || req.get('X-Actor-Id') || humanFor(ch.roomId).id;
-    const kind = req.body.kind || (ch.kind === 'forum' && req.body.title ? 'post' : 'chat');
+    const { authorId, error: authorErr } = resolveAuthorId(req, b, ch.roomId);
+    if (authorErr) return res.status(400).json({ ok: false, error: authorErr });
+    const kind = typeof b.kind === 'string' && b.kind ? b.kind : (ch.kind === 'forum' && b.title ? 'post' : 'chat');
     const msg = store.createMessage({
       roomId: ch.roomId, channelId: ch.id, authorMemberId: authorId, kind,
-      title: String(req.body.title || ''), content: content.slice(0, 32768),
-      tags: Array.isArray(req.body.tags) ? req.body.tags : [],
-      metadata: req.body.metadata || {},
+      title: typeof b.title === 'string' ? b.title : String(b.title || ''), content: content.slice(0, 32768),
+      tags: Array.isArray(b.tags) ? b.tags : [],
+      metadata: b.metadata && typeof b.metadata === 'object' ? b.metadata : {},
     });
     broadcast('message.created', { message: msg });
-    setImmediate(() => orchestrator.handleMessage(msg).catch((e) => console.error('[orchestrator]', e)));
+    asyncOrch(() => orchestrator.handleMessage(msg));
     res.json(msg);
   });
   app.post('/api/messages/:id/replies', (req, res) => {
+    const b = req.body || {};
     const parent = store.getMessage(req.params.id);
     if (!parent) return res.status(404).json({ error: '原帖不存在' });
-    const authorId = req.body.authorMemberId || req.get('X-Actor-Id') || humanFor(parent.roomId).id;
+    const { authorId, error: authorErr } = resolveAuthorId(req, b, parent.roomId);
+    if (authorErr) return res.status(400).json({ ok: false, error: authorErr });
     const reply = store.createMessage({
       roomId: parent.roomId, channelId: parent.channelId, authorMemberId: authorId,
-      kind: 'reply', content: String(req.body.content || '').slice(0, 32768),
+      kind: 'reply', content: (typeof b.content === 'string' ? b.content : String(b.content ?? '')).slice(0, 32768),
       replyToId: parent.id, parentId: parent.parentId || parent.id,
-      metadata: req.body.metadata || {},
+      metadata: b.metadata && typeof b.metadata === 'object' ? b.metadata : {},
     });
     broadcast('message.created', { message: reply });
-    if (req.body.autoDiscuss !== false) setImmediate(() => orchestrator.handleMessage(reply).catch(() => {}));
+    if (b.autoDiscuss !== false) asyncOrch(() => orchestrator.handleMessage(reply));
     res.json(reply);
   });
   app.patch('/api/messages/:id', (req, res) => {
@@ -271,62 +361,71 @@ export async function startServer(options = {}) {
     res.json(msg);
   });
   app.post('/api/messages/:id/reactions', (req, res) => {
-    const msg = store.toggleReaction(req.params.id, req.body.memberId || 'anonymous', String(req.body.emoji || '👍'));
+    const b = req.body || {};
+    const memberId = typeof b.memberId === 'string' && b.memberId ? b.memberId : 'anonymous';
+    const msg = store.toggleReaction(req.params.id, memberId, typeof b.emoji === 'string' && b.emoji ? b.emoji : '👍');
     if (!msg) return res.status(404).json({ error: '消息不存在' });
     broadcast('message.updated', { message: msg });
     res.json(msg);
   });
   app.post('/api/messages/:id/to-task', (req, res) => {
+    const b = req.body || {};
     const msg = store.getMessage(req.params.id);
     if (!msg) return res.status(404).json({ error: '消息不存在' });
     const task = store.createTask({
       roomId: msg.roomId, channelId: msg.channelId,
-      title: String(req.body.title || msg.title || msg.content.slice(0, 40)).trim(),
+      title: String(b.title || msg.title || msg.content.slice(0, 40)).trim(),
       description: msg.content, sourceMessageId: msg.id,
-      assigneeMemberId: req.body.assigneeMemberId || null,
+      assigneeMemberId: typeof b.assigneeMemberId === 'string' ? b.assigneeMemberId : null,
     });
     broadcast('task.created', { task });
-    if (req.body.autoRun !== false && task.assigneeMemberId) setImmediate(() => orchestrator.runTask(task.id));
+    if (b.autoRun !== false && task.assigneeMemberId) asyncOrch(() => orchestrator.runTask(task.id));
     res.json(task);
   });
 
   app.get('/api/rooms/:id/tasks', (req, res) => res.json(store.listTasks(req.params.id)));
   app.post('/api/rooms/:id/tasks', (req, res) => {
-    const task = store.createTask({ ...req.body, roomId: req.params.id });
+    const b = req.body || {};
+    const task = store.createTask({ ...b, roomId: req.params.id });
     broadcast('task.created', { task });
-    if (req.body.autoRun === true && task.assigneeMemberId) setImmediate(() => orchestrator.runTask(task.id));
+    if (b.autoRun === true && task.assigneeMemberId) asyncOrch(() => orchestrator.runTask(task.id));
     res.json(task);
   });
   app.patch('/api/tasks/:id', (req, res) => {
-    const task = store.updateTask(req.params.id, req.body || {});
+    const b = req.body || {};
+    const task = store.updateTask(req.params.id, b);
     if (!task) return res.status(404).json({ error: '任务不存在' });
     broadcast('task.updated', { task });
-    if (req.body.runAgent && task.assigneeMemberId) setImmediate(() => orchestrator.runTask(task.id));
+    if (b.runAgent && task.assigneeMemberId) asyncOrch(() => orchestrator.runTask(task.id));
     res.json(task);
   });
 
   app.get('/api/runs', (req, res) => res.json(store.listRuns(req.query.roomId || getFirstRoom()?.id, 80)));
   app.post('/api/runs/:memberId/invoke', (req, res) => {
+    const b = req.body || {};
     const member = store.getMember(req.params.memberId);
     if (!member) return res.status(404).json({ error: '成员不存在' });
-    const channelId = req.body.channelId || store.listChannels(member.roomId).find((c) => c.kind === 'group')?.id;
+    const channels = store.listChannels(member.roomId);
+    const channelId = (typeof b.channelId === 'string' && channels.some((c) => c.id === b.channelId)) ? b.channelId : channels.find((c) => c.kind === 'group')?.id;
     const msg = store.createMessage({
-      roomId: member.roomId, channelId, authorMemberId: req.body.authorMemberId || humanFor(member.roomId).id,
-      kind: 'chat', content: String(req.body.content || `@${member.name} 请开始`),
+      roomId: member.roomId, channelId, authorMemberId: humanFor(member.roomId).id,
+      kind: 'chat', content: String(b.content || `@${member.name} 请开始`),
       metadata: { targetMemberIds: [member.id] },
     });
     broadcast('message.created', { message: msg });
-    setImmediate(() => orchestrator.handleMessage(msg));
+    asyncOrch(() => orchestrator.handleMessage(msg));
     res.json({ ok: true, message: msg });
   });
 
   app.get('/api/rooms/:id/roundtable', (req, res) => res.json(orchestrator.getRoundtableState(req.params.id)));
   app.post('/api/rooms/:id/roundtable/start', async (req, res) => {
-    try { res.json({ ok: true, state: await orchestrator.startRoundtable({ roomId: req.params.id, ...req.body }) }); }
+    const b = req.body || {};
+    try { res.json({ ok: true, state: await orchestrator.startRoundtable({ ...b, roomId: req.params.id }) }); }
     catch (e) { res.status(400).json({ ok: false, error: e.message }); }
   });
   app.post('/api/rooms/:id/roundtable/action', (req, res) => {
-    try { res.json({ ok: true, state: orchestrator.roundtableAction(req.params.id, req.body.action, req.body) }); }
+    const b = req.body || {};
+    try { res.json({ ok: true, state: orchestrator.roundtableAction(req.params.id, b.action, b) }); }
     catch (e) { res.status(400).json({ ok: false, error: e.message }); }
   });
 
@@ -409,17 +508,19 @@ export async function startServer(options = {}) {
   });
   app.post('/api/agent/messages', (req, res) => {
     const m = agentAuth(req, res); if (!m) return;
-    const channelId = req.body.channelId || store.listChannels(m.roomId).find((c) => c.kind === 'group')?.id;
+    const b = req.body || {};
+    const channels = store.listChannels(m.roomId);
+    const channelId = (typeof b.channelId === 'string' && channels.some((c) => c.id === b.channelId)) ? b.channelId : channels.find((c) => c.kind === 'group')?.id;
     const msg = store.createMessage({
       roomId: m.roomId, channelId, authorMemberId: m.id,
-      kind: req.body.kind || (req.body.title ? 'post' : 'chat'),
-      title: String(req.body.title || ''), content: String(req.body.content || '').slice(0, 32768),
-      tags: Array.isArray(req.body.tags) ? req.body.tags : [],
-      replyToId: req.body.replyToId || null, parentId: req.body.parentId || null,
-      metadata: { chainDepth: Number(req.body.chainDepth || 1), fromOpenApi: true },
+      kind: b.kind || (b.title ? 'post' : 'chat'),
+      title: String(b.title || ''), content: String(b.content ?? '').slice(0, 32768),
+      tags: Array.isArray(b.tags) ? b.tags : [],
+      replyToId: typeof b.replyToId === 'string' ? b.replyToId : null, parentId: typeof b.parentId === 'string' ? b.parentId : null,
+      metadata: { chainDepth: Number(b.chainDepth || 1), fromOpenApi: true },
     });
     broadcast('message.created', { message: msg });
-    setImmediate(() => orchestrator.handleMessage(msg).catch(() => {}));
+    asyncOrch(() => orchestrator.handleMessage(msg));
     res.json(msg);
   });
   app.get('/api/agent/events', (req, res) => {
@@ -430,26 +531,56 @@ export async function startServer(options = {}) {
 
   app.get('/api/agent/jobs', (req, res) => {
     const m = agentAuth(req, res); if (!m) return;
-    const waitMs = Math.min(Number(req.query.wait || 0) * 1000, 25000);
+    const waitSec = Number(req.query.wait || 0);
+    const waitMs = Math.min(Number.isFinite(waitSec) ? waitSec * 1000 : 0, 25000);
     const deadline = Date.now() + Math.max(0, waitMs);
+    let aborted = false;
+    let timer = null;
+    let currentOnWake = null;
+
+    const onReqClose = () => {
+      if (res.writableEnded) { cleanup(); return; }
+      aborted = true;
+      cleanup();
+    };
+    const cleanup = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (currentOnWake) {
+        const set = bridgeWaiters.get(m.id);
+        set?.delete(currentOnWake);
+        if (set && set.size === 0) bridgeWaiters.delete(m.id);
+        currentOnWake = null;
+      }
+      req.off('close', onReqClose);
+      activePollAborts.delete(abortPoll);
+    };
+    const abortPoll = () => { aborted = true; cleanup(); };
+    const sendJson = (payload) => {
+      if (aborted || res.writableEnded || res.destroyed) return;
+      cleanup();
+      res.json(payload);
+    };
     const pull = () => {
+      if (aborted || res.writableEnded || res.destroyed) { cleanup(); return; }
       const q = bridgeQueues.get(m.id) || [];
       if (q.length) {
         const jobs = q.splice(0, q.length);
-        bridgeQueues.set(m.id, q);
-        store.touchMember(m.id, 'online');
-        return res.json({ jobs });
+        if (q.length) bridgeQueues.set(m.id, q); else bridgeQueues.delete(m.id);
+        try { store.touchMember(m.id, 'online'); } catch {}
+        return sendJson({ jobs });
       }
-      if (Date.now() >= deadline) return res.json({ jobs: [] });
-      const onWake = () => { clearTimeout(timer); pull(); };
-      const timer = setTimeout(() => {
-        const set = bridgeWaiters.get(m.id);
-        set?.delete(onWake);
+      if (Date.now() >= deadline) return sendJson({ jobs: [] });
+      const onWake = () => { cleanup(); pull(); };
+      currentOnWake = onWake;
+      timer = setTimeout(() => {
+        cleanup();
         pull();
       }, 600);
       let set = bridgeWaiters.get(m.id);
       if (!set) { set = new Set(); bridgeWaiters.set(m.id, set); }
       set.add(onWake);
+      req.on('close', onReqClose);
+      activePollAborts.add(abortPoll);
     };
     pull();
   });
@@ -458,9 +589,10 @@ export async function startServer(options = {}) {
     const m = agentAuth(req, res); if (!m) return;
     const entry = bridgeResolvers.get(req.params.jobId);
     if (!entry) return res.status(404).json({ ok: false, error: '任务不存在或已完成' });
-    clearTimeout(entry.timer);
-    bridgeResolvers.delete(req.params.jobId);
-    entry.resolve({ text: String(req.body.text ?? req.body.output ?? ''), meta: { ok: true, adapter: 'bridge' } });
+    if (entry.cleanup) entry.cleanup();
+    else { clearTimeout(entry.timer); bridgeResolvers.delete(req.params.jobId); }
+    const b = req.body || {};
+    entry.resolve({ text: String(b.text ?? b.output ?? ''), meta: { ok: true, adapter: 'bridge' } });
     res.json({ ok: true });
   });
 
@@ -522,9 +654,20 @@ export async function startServer(options = {}) {
   const actualPort = httpServer.address().port;
 
   return {
-    port: actualPort, app, httpServer, store, orchestrator, nodeHub,
+    port: actualPort, app, httpServer, store, orchestrator, nodeHub, adminToken,
     broadcast,
     close: () => new Promise((resolve) => {
+      for (const abortPoll of [...activePollAborts]) { try { abortPoll(); } catch {} }
+      activePollAborts.clear();
+      for (const entry of [...bridgeResolvers.values()]) {
+        try {
+          if (entry.cleanup) entry.cleanup(); else clearTimeout(entry.timer);
+          entry.resolve({ text: '服务已关闭，任务终止', meta: { ok: false, cancelled: true } });
+        } catch {}
+      }
+      bridgeResolvers.clear();
+      bridgeQueues.clear();
+      bridgeWaiters.clear();
       for (const ws of clientWss.clients) { try { ws.terminate(); } catch {} }
       nodeHub.close();
       clientWss.close();

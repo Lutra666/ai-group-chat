@@ -71,7 +71,11 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
           });
         } else {
           const prevNodeId = meta.nodeId;
-          const existing = store.listMembers(info.room.id).find((m) => m.source === 'remote' && m.name === (msg.name || '') && (m.nodeId === prevNodeId || msg.reuse === true));
+          let existing = store.listMembers(info.room.id).find((m) => m.source === 'remote' && m.name === (msg.name || '') && (m.nodeId === prevNodeId || msg.reuse === true));
+          if (existing) {
+            const boundWs = socketsByMember.get(existing.id);
+            if (boundWs && boundWs !== ws && boundWs.readyState === WebSocket.OPEN) existing = undefined;
+          }
           const nodeId = meta.nodeId || `node_${crypto.randomBytes(6).toString('hex')}`;
           meta.nodeId = nodeId;
           if (existing) {
@@ -99,7 +103,7 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
 
       if (msg.type === 'run.output') {
         const p = pendingRuns.get(msg.runId);
-        if (p) {
+        if (p && p.ws === ws) {
           p.streamed = (p.streamed || '') + (msg.delta || '');
           broadcast('run.output', { runId: msg.runId, memberId: msg.memberId, delta: msg.delta || '' });
         }
@@ -108,7 +112,7 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
 
       if (msg.type === 'run.result' || msg.type === 'run.error') {
         const p = pendingRuns.get(msg.runId);
-        if (p) {
+        if (p && p.ws === ws) {
           clearTimeout(p.timer);
           pendingRuns.delete(msg.runId);
           const text = msg.text || msg.error || p.streamed || '';

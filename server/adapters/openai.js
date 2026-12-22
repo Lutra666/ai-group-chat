@@ -1,9 +1,12 @@
-export async function callOpenAI(config, messages, onToken) {
+export async function callOpenAI(config, messages, onToken, externalSignal) {
   const baseUrl = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const model = config.model || 'gpt-4o-mini';
   const url = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs || 90000);
+  const onExternalAbort = () => { try { controller.abort(); } catch {} };
+  if (externalSignal?.aborted) onExternalAbort();
+  else externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -44,8 +47,13 @@ export async function callOpenAI(config, messages, onToken) {
       }
     }
     return full;
+  } catch (e) {
+    if (externalSignal?.aborted) throw new Error('执行已终止');
+    if (e?.name === 'AbortError') throw new Error('模型请求超时');
+    throw e;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -57,7 +65,7 @@ export async function runOpenAI(member, prompt, context = {}, onToken) {
     { role: 'user', content: prompt },
   ];
   try {
-    const text = await callOpenAI(member.config || {}, msgs, onToken);
+    const text = await callOpenAI(member.config || {}, msgs, onToken, context.signal);
     return { text, meta: { adapter: 'openai', ok: true, model: member.config?.model } };
   } catch (e) {
     return { text: `模型调用失败：${e.message}`, meta: { adapter: 'openai', ok: false, error: e.message } };

@@ -124,7 +124,7 @@ export function registerGuestRoutes(app, { store, broadcast, orchestrator }) {
 
     try { broadcast?.('message.created', { message: msg }); } catch {}
     if (orchestrator && typeof orchestrator.handleMessage === 'function') {
-      setImmediate(() => orchestrator.handleMessage(msg).catch(() => {}));
+      setImmediate(() => { Promise.resolve(orchestrator.handleMessage(msg)).catch((e) => console.error('[nexus async]', e)); });
     }
 
     res.json(msg);

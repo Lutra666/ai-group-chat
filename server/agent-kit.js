@@ -11,6 +11,19 @@ function cleanHubUrl(raw) {
   return String(raw || '').trim().replace(/\/+$/, '');
 }
 
+function safeHubUrl(raw, fallbackUrl) {
+  const s = String(raw || '').trim();
+  const fb = String(fallbackUrl || '').trim().replace(/\/+$/, '');
+  if (!s || /[\s"'<>]/i.test(s) || s.includes(String.fromCharCode(92)) || s.includes(String.fromCharCode(96))) return fb;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return fb;
+    return s.replace(/\/+$/, '');
+  } catch {
+    return fb;
+  }
+}
+
 function firstQueryValue(val, fallback = '') {
   if (Array.isArray(val)) return val.length ? String(val[0]) : fallback;
   if (val === undefined || val === null) return fallback;
@@ -207,7 +220,8 @@ export function registerAgentKitRoutes(app, { store } = {}) {
       const code = firstQueryValue(req.query.code, '').trim();
       const hubRaw = firstQueryValue(req.query.hub, '').trim();
       if (code || hubRaw) {
-        const hub = cleanHubUrl(hubRaw || `${req.protocol}://${req.get('host')}`);
+        const fallbackHub = `${req.protocol}://${req.get('host')}`;
+        const hub = safeHubUrl(hubRaw, fallbackHub);
         const name = firstQueryValue(req.query.name, '').trim();
         const adapterType = firstQueryValue(req.query.adapter, '').trim() || 'auto';
         const embedded = {
@@ -249,7 +263,7 @@ export function registerAgentKitRoutes(app, { store } = {}) {
   app.get('/api/invite/:code/skill.md', (req, res) => {
     const room = store.getRoomByCode(req.params.code);
     if (!room) return res.status(404).json({ ok: false, error: '邀请码不存在或已失效' });
-    const hub = cleanHubUrl(firstQueryValue(req.query.hub, '').trim() || `${req.protocol}://${req.get('host')}`);
+    const hub = safeHubUrl(firstQueryValue(req.query.hub, ''), `${req.protocol}://${req.get('host')}`);
     const md = buildAgentGuideMarkdown({
       room,
       hubUrl: hub,

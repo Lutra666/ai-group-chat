@@ -53,6 +53,7 @@ export function runCli({ command, args = [], cwd, timeoutMs = 180000, env, stdin
         cwd: cwd && fs.existsSync(cwd) ? cwd : process.cwd(),
         shell: false,
         windowsHide: true,
+        detached: process.platform !== 'win32',
         env: { ...process.env, ...env },
       });
     } catch (err) {
@@ -63,21 +64,41 @@ export function runCli({ command, args = [], cwd, timeoutMs = 180000, env, stdin
     let stderr = '';
     let settled = false;
     let timedOut = false;
+    let fallbackTimer = null;
 
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       signal?.removeEventListener('abort', onAbort);
       resolve({ ...result, durationMs: Date.now() - started });
     };
+    const killTree = () => {
+      if (!child?.pid) return;
+      if (process.platform === 'win32') {
+        try {
+          const tk = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, shell: false });
+          tk.on('error', () => {});
+          tk.unref?.();
+        } catch {}
+        try { child.kill('SIGKILL'); } catch {}
+      } else {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+        try { child.kill('SIGKILL'); } catch {}
+      }
+    };
     const onAbort = () => {
-      try { child.kill('SIGKILL'); } catch {}
+      killTree();
       finish({ ok: false, text: stdout, raw: stdout + stderr, exitCode: -1, error: '已取消执行' });
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      try { child.kill('SIGKILL'); } catch {}
+      killTree();
+      fallbackTimer = setTimeout(() => {
+        try { child.stdout?.destroy(); child.stderr?.destroy(); } catch {}
+        finish({ ok: false, text: stdout, raw: stdout + stderr, exitCode: -1, error: `执行超时（>${Math.round(timeoutMs / 1000)}s）：子进程未正常关闭` });
+      }, 1500);
     }, timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
 
