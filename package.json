@@ -1,0 +1,39 @@
+{
+  "name": "nexus-ai-group-chat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NEXUS 群智中枢 — 本机/局域网/远程多智能体群聊、论坛与协作看板",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "server": "node --disable-warning=ExperimentalWarning server/index.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning node_modules/vitest/vitest.mjs run",
+    "connector": "node --disable-warning=ExperimentalWarning connector/index.mjs"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "framer-motion": "^12.23.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/ws": "^8.18.0",
+    "@vitejs/plugin-react": "^4.4.0",
+    "concurrently": "^9.1.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.0",
+    "vite": "^6.3.0",
+    "vitest": "^3.1.0"
+  }
+}
