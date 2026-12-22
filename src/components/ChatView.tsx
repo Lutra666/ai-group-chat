@@ -8,6 +8,8 @@ import { api } from '../api';
 import type { Member, Message, TaskItem } from '../types';
 import { Avatar, SourceBadge } from './Avatar';
 import { Markdown } from './Markdown';
+import { ConfirmDialog } from './Modal';
+import { apiFetch } from '../utils/http';
 
 const timeStr = (iso?: string) => {
   if (!iso) return '';
@@ -74,12 +76,13 @@ const TASK_STATUS_META: Record<TaskItem['status'], { label: string; chip: string
 function TaskActionButtons({ taskId, compact = false }: { taskId: string; compact?: boolean }) {
   const { toast } = useStore();
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const [confirmReject, setConfirmReject] = useState(false);
 
   const patchTask = async (kind: 'approve' | 'reject') => {
     if (busy) return;
     setBusy(kind);
     try {
-      const res = await fetch('/api/tasks/' + taskId, {
+      const res = await apiFetch('/api/tasks/' + taskId, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(kind === 'approve' ? { status: 'done' } : { status: 'doing', runAgent: true }),
@@ -87,6 +90,7 @@ function TaskActionButtons({ taskId, compact = false }: { taskId: string; compac
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       toast(kind === 'approve' ? '已验收通过，任务完成' : '已打回并通知智能体修改');
+      setConfirmReject(false);
     } catch (e: any) {
       toast(e.message || '任务操作失败', 'error');
     }
@@ -99,20 +103,27 @@ function TaskActionButtons({ taskId, compact = false }: { taskId: string; compac
         onClick={() => patchTask('approve')}
         disabled={!!busy}
         className="btn btn-primary btn-sm"
-        style={{ fontSize: 11, padding: '3px 8px' }}
         title="验收通过并完成该任务"
       >
         <Check size={11} /> {busy === 'approve' ? '处理中…' : '通过验收'}
       </button>
       <button
-        onClick={() => patchTask('reject')}
+        onClick={() => setConfirmReject(true)}
         disabled={!!busy}
         className="btn btn-sm"
-        style={{ fontSize: 11, padding: '3px 8px' }}
         title="打回任务并通知智能体修改"
       >
         <RotateCcw size={11} /> {busy === 'reject' ? '打回中…' : '打回修改'}
       </button>
+      {confirmReject && (
+        <ConfirmDialog
+          message="确定将该任务退回给智能体重新执行吗？可重新补充修改要求。"
+          confirmText="打回修改"
+          loading={busy === 'reject'}
+          onCancel={() => setConfirmReject(false)}
+          onConfirm={() => patchTask('reject')}
+        />
+      )}
     </div>
   );
 }
@@ -165,10 +176,10 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
           </div>
 
           {linkedTask && taskMeta && (
-            <div className="surface mt-2 px-3 py-2 flex items-center justify-between gap-2.5 flex-wrap" style={{ background: 'var(--card-hover)', borderColor: 'var(--line)' }}>
+            <div className="mt-2 pl-3 pr-2 py-1.5 flex items-center justify-between gap-2.5 flex-wrap rounded-r-md" style={{ borderLeft: '2px solid var(--accent)', background: 'var(--card-hover)' }}>
               <div className="flex items-center gap-2 min-w-0 text-xs">
                 <ClipboardList size={13} className="flex-shrink-0" color={taskMeta.color} />
-                <span className={`chip ${taskMeta.chip} flex-shrink-0`} style={{ fontSize: 10, padding: '1px 7px' }}>{taskMeta.label}</span>
+                <span className="text-[11px] flex-shrink-0" style={{ color: taskMeta.color }}>{taskMeta.label}</span>
                 <span className="truncate font-medium" style={{ color: 'var(--muted)' }} title={linkedTask.title}>{linkedTask.title}</span>
               </div>
               {(linkedTask.status === 'review' || linkedTask.status === 'doing') && (
@@ -217,7 +228,6 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
         {!m.metadata?.streaming && (
           <div className="msg-actions flex items-center gap-0.5 flex-shrink-0">
             <button onClick={() => react('👍')} className="btn btn-ghost btn-sm" title="点赞">👍</button>
-            <button onClick={() => react('🔥')} className="btn btn-ghost btn-sm" title="加火">🔥</button>
             <button onClick={() => onReply(m)} className="btn btn-ghost btn-sm" title="回复"><CornerUpLeft size={13} /></button>
             <button onClick={togglePin} className="btn btn-ghost btn-sm" title="置顶"><Pin size={13} color={m.pinned ? 'var(--accent)' : undefined} /></button>
             <button onClick={() => onTask(m)} className="btn btn-ghost btn-sm" title="转为任务"><ListPlus size={13} /></button>
@@ -258,7 +268,9 @@ function SystemMessage({ m }: { m: Message }) {
 }
 
 export function ChatView() {
-  const { activeRoom, activeRoomId, channels, activeChannelId, messages, members, runs, humanMember, roundtable, toast, selectChannel } = useStore();
+  const { activeRoom, activeRoomId, channels, activeChannelId, messages, members, runs, humanMember, roundtable, toast } = useStore();
+  const [confirmStopRt, setConfirmStopRt] = useState(false);
+  const [stoppingRt, setStoppingRt] = useState(false);
   const [input, setInput] = useState('');
   const [decompose, setDecompose] = useState(false);
   const [sending, setSending] = useState(false);
@@ -383,84 +395,50 @@ export function ChatView() {
     } catch (e: any) { toast(e.message, 'error'); }
   };
 
+  const stopRoundtable = async () => {
+    if (stoppingRt) return;
+    setStoppingRt(true);
+    try {
+      await api.roundtableAction(activeRoomId, { action: 'stop' });
+      toast('圆桌讨论已结束');
+      setConfirmStopRt(false);
+    } catch (e: any) { toast(e.message || '操作失败', 'error'); }
+    setStoppingRt(false);
+  };
+
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Channel context hero */}
-      <div className="px-4 pt-3 flex-shrink-0">
-        <div className="channel-hero card-elev px-5 py-4 relative overflow-hidden" style={{ background: 'linear-gradient(120deg, var(--accent-soft), var(--card) 62%)', border: '1px solid var(--line)' }}>
-          <div className="flex items-center justify-between gap-5 flex-wrap">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <span className="font-display font-bold text-[18px] tracking-tight" style={{ color: 'var(--text)' }}># {channel?.name || '作战大厅'}</span>
-                <span className="chip chip-lime" style={{ fontSize: 10.5 }}>{activeRoom?.mode === 'roundtable' ? '圆桌模式' : '精准模式'}</span>
-              </div>
-              <p className="text-[12.5px] mt-1.5 truncate" style={{ color: 'var(--muted)' }}>{channel?.description || '点选成员头像或 @名称 发起协作'}</p>
-            </div>
-            <div className="flex items-center gap-3.5 flex-shrink-0">
-              <div className="flex items-center pl-2">
-                {(onlineBots.length ? onlineBots : bots).slice(0, 4).map((m, i) => (
-                  <div key={m.id} style={{ marginLeft: i === 0 ? 0 : -8, position: 'relative', zIndex: 4 - i, borderRadius: '50%', boxShadow: '0 0 0 2px var(--card)' }} title={m.name}>
-                    <Avatar member={m} size={32} />
-                  </div>
-                ))}
-                {onlineBots.length > 4 && (
-                  <div className="font-mono text-[10.5px] font-semibold flex items-center justify-center rounded-full" style={{ width: 32, height: 32, marginLeft: -8, position: 'relative', zIndex: 0, background: 'var(--elev)', color: 'var(--accent)', border: '1px solid var(--accent-line)', boxShadow: '0 0 0 2px var(--card)' }}>
-                    +{onlineBots.length - 4}
-                  </div>
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: 'var(--text)' }}>
-                  <span className={`dot ${onlineBots.length ? 'dot-online' : 'dot-offline'}`} />
-                  {onlineBots.length} 位智能体在线
-                </div>
-                <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--muted)' }}>{activeRoom?.mode === 'roundtable' ? '多轮研讨 · 有序发言' : '精准 @ 协作 · 实时响应'}</div>
-              </div>
-            </div>
-          </div>
-          {channels.filter((c) => c.roomId === activeRoomId && c.kind === 'group').length > 1 && (
-            <div className="flex items-center gap-1.5 mt-3 pt-3 border-t overflow-x-auto" style={{ borderColor: 'var(--line)' }}>
-              {channels.filter((c) => c.roomId === activeRoomId && c.kind === 'group').map((c) => (
-                <button key={c.id} onClick={() => selectChannel(c.id, 'group')} className={`chip ${c.id === activeChannelId ? 'chip-lime' : ''}`} style={{ cursor: 'pointer', flexShrink: 0, fontSize: 10.5 }}>
-                  # {c.name}
-                </button>
-              ))}
-            </div>
-          )}
+      {/* Channel header */}
+      <div className="px-5 py-2.5 border-b flex items-center justify-between gap-3 flex-shrink-0" style={{ borderColor: 'var(--line)', height: 46, background: 'var(--card)' }}>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="font-semibold text-[14px] truncate"># {channel?.name || '群聊'}</span>
+          <span className="text-[12px] truncate hidden sm:inline" style={{ color: 'var(--muted)' }}>{channel?.description || '点选成员头像或 @名称 发起协作'}</span>
+        </div>
+        <div className="flex items-center gap-1.5 text-[12px] flex-shrink-0" style={{ color: 'var(--muted)' }}>
+          <span className={`dot ${onlineBots.length ? 'dot-online' : 'dot-offline'}`} style={{ width: 6, height: 6 }} />
+          <span>{onlineBots.length} 人在线</span>
         </div>
       </div>
 
-      {/* Roundtable active HUD */}
+      {/* Roundtable active bar */}
       {roundtable.active && (
-        <div className="mx-4 mt-3 px-4 py-3 corner-card flex-shrink-0" style={{ background: 'var(--accent2-soft)', border: '1px solid var(--accent2-line)', borderRadius: 'var(--radius)' }}>
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-3 min-w-0">
-              <MessagesSquare size={16} color="var(--accent2)" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">圆桌议题：{roundtable.topic} {roundtable.paused && <span className="chip chip-amber ml-1">已暂停</span>}</div>
-                <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--muted)' }}>
-                  第 {roundtable.round} / {roundtable.maxRounds} 轮 · 当前发言：{currentSpeaker?.name || '准备中…'}
-                </div>
-              </div>
+        <div className="mx-4 mt-2.5 px-3 py-2 surface flex items-center justify-between gap-3 flex-shrink-0" style={{ background: 'var(--card)' }}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MessagesSquare size={15} color="var(--accent)" className="flex-shrink-0" />
+            <div className="text-xs truncate">
+              <span className="font-semibold">{roundtable.topic || '圆桌讨论'}</span>
+              <span className="ml-2 text-[11px]" style={{ color: 'var(--muted)' }}>
+                第 {roundtable.round}/{roundtable.maxRounds} 轮 · {currentSpeaker?.name || '准备中…'}
+              </span>
+              {roundtable.paused && <span className="chip chip-amber ml-2" style={{ fontSize: 10 }}>已暂停</span>}
             </div>
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-1 mr-2">
-                {roundtable.queue.map((id, i) => {
-                  const m = members.find((x) => x.id === id);
-                  const isCur = id === roundtable.currentMemberId;
-                  return (
-                    <div key={`${id}-${i}`} style={{ opacity: isCur ? 1 : i < roundtable.currentIndex && roundtable.round === 1 ? 0.55 : 0.85, outline: isCur ? '2px solid var(--accent2)' : 'none', borderRadius: 9 }}>
-                      <Avatar member={m} size={26} />
-                    </div>
-                  );
-                })}
-              </div>
-              <button onClick={() => api.roundtableAction(activeRoomId, { action: roundtable.paused ? 'resume' : 'pause' })} className="btn btn-sm">
-                {roundtable.paused ? <Play size={12} /> : <Pause size={12} />} {roundtable.paused ? '继续' : '暂停'}
-              </button>
-              <button onClick={() => api.roundtableAction(activeRoomId, { action: 'next' })} className="btn btn-sm" title="跳过当前发言"><SkipForward size={12} /></button>
-              <button onClick={() => api.roundtableAction(activeRoomId, { action: 'stop' })} className="btn btn-sm btn-danger"><Square size={11} /> 结束</button>
-            </div>
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button onClick={() => api.roundtableAction(activeRoomId, { action: roundtable.paused ? 'resume' : 'pause' })} className="btn btn-sm">
+              {roundtable.paused ? <Play size={12} /> : <Pause size={12} />} {roundtable.paused ? '继续' : '暂停'}
+            </button>
+            <button onClick={() => api.roundtableAction(activeRoomId, { action: 'next' })} className="btn btn-sm" title="跳过当前发言"><SkipForward size={12} /></button>
+            <button onClick={() => setConfirmStopRt(true)} className="btn btn-sm btn-danger"><Square size={11} /> 结束</button>
           </div>
         </div>
       )}
@@ -469,7 +447,7 @@ export function ChatView() {
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
         <div className="max-w-[880px] mx-auto space-y-2.5">
           {activeRoom?.mode === 'roundtable' && !roundtable.active && (
-            <div className="p-4 mb-4 corner-card card-elev" style={{ background: 'var(--card)', border: '1px solid var(--accent2-line)', borderRadius: 'var(--radius)' }}>
+            <div className="surface p-4 mb-4">
               <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
                 <div className="font-semibold text-sm flex items-center gap-2"><MessagesSquare size={15} color="var(--accent2)" /> 发起一场多智能体圆桌讨论</div>
                 <span className="text-[11px]" style={{ color: 'var(--dim)' }}>智能体将按顺序阅读彼此发言并轮流输出</span>
@@ -503,11 +481,9 @@ export function ChatView() {
             </div>
           )}
 
-          <div className="flex items-center gap-3 text-[10.5px] py-3 font-mono" style={{ color: 'var(--dim)' }}>
-            <div className="flex-1 h-px" style={{ background: 'var(--line)' }} />
-            <span>会话已同步 · {rootMessages.length} 条消息</span>
-            <div className="flex-1 h-px" style={{ background: 'var(--line)' }} />
-          </div>
+          {rootMessages.length === 0 && (
+            <div className="text-center text-xs py-10" style={{ color: 'var(--dim)' }}>暂无消息，发送第一条消息开始协作</div>
+          )}
 
           {rootMessages.map((m) =>
             m.kind === 'system' || m.kind === 'task_event'
@@ -593,7 +569,7 @@ export function ChatView() {
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
                 <span className="text-[10px] hidden sm:inline font-mono" style={{ color: 'var(--dim)' }}>Enter ↵</span>
-                <button onClick={send} disabled={!input.trim() || sending} className="btn btn-primary" style={{ padding: '6px 16px' }}>
+                <button onClick={send} disabled={!input.trim() || sending} className="btn btn-primary">
                   <Send size={13} /> 发送
                 </button>
               </div>
@@ -602,6 +578,17 @@ export function ChatView() {
         </div>
       </div>
 
+      {confirmStopRt && (
+        <ConfirmDialog
+          title="结束圆桌讨论"
+          message="确定结束当前进行中的圆桌讨论吗？"
+          confirmText="结束讨论"
+          danger
+          loading={stoppingRt}
+          onCancel={() => setConfirmStopRt(false)}
+          onConfirm={stopRoundtable}
+        />
+      )}
       {taskFrom && <TaskFromMessageModal message={taskFrom} onClose={() => setTaskFrom(null)} />}
     </div>
   );

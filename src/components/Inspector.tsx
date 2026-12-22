@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, BookMarked, Check, Cpu, Network, Radio, Save, Settings2, Trash2, Wifi } from 'lucide-react';
+import { Activity, Cpu, Network, Save, Settings2, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import { apiFetch } from '../utils/http';
 import { Avatar, SourceBadge } from './Avatar';
 import { Markdown } from './Markdown';
+import { ConfirmDialog } from './Modal';
 
 export function Inspector() {
   const { activeRoomId, members, runs, selectedMemberId, setSelectedMemberId, toast, network, activeRoom } = useStore();
@@ -12,6 +14,9 @@ export function Inspector() {
   const [cfg, setCfg] = useState<Record<string, any>>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [cancelRunId, setCancelRunId] = useState<string | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const bots = members.filter((m) => m.roomId === activeRoomId && m.source !== 'human');
   const selected = (selectedMemberId ? members.find((m) => m.id === selectedMemberId) : null) || bots[0] || null;
@@ -21,7 +26,7 @@ export function Inspector() {
     setForm({ name: selected.name, roleTitle: selected.roleTitle, apiKey: '' });
     setCfg({ ...selected.config });
     setDirty(false);
-  }, [selected?.id, selected?.name, selected?.roleTitle, selected?.config?.model, selected?.config?.cwd, selected?.config?.sandbox]);
+  }, [selected?.id]);
 
   const save = async () => {
     if (!selected) return;
@@ -41,27 +46,33 @@ export function Inspector() {
   };
 
   const remove = async () => {
-    if (!selected) return;
+    if (!selected || confirmBusy) return;
+    setConfirmBusy(true);
     try {
       await api.deleteMember(selected.id);
       setSelectedMemberId(null);
       toast(`已移除 ${selected.name}`);
+      setConfirmRemove(false);
     } catch (e: any) { toast(e.message, 'error'); }
+    setConfirmBusy(false);
   };
 
   const setF = (k: string, v: string) => { setForm((f) => ({ ...f, [k]: v })); setDirty(true); };
   const setC = (k: string, v: any) => { setCfg((c) => ({ ...c, [k]: v })); setDirty(true); };
   const roomRuns = runs.filter((r) => r.roomId === activeRoomId).slice(0, 18);
 
-  const cancelRun = async (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    e.preventDefault();
+  const cancelRun = async (id: string) => {
+    if (confirmBusy) return;
+    setConfirmBusy(true);
     try {
-      await fetch('/api/runs/' + id + '/cancel', { method: 'POST' });
+      const res = await apiFetch('/api/runs/' + id + '/cancel', { method: 'POST' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       toast('已发送终止指令');
+      setCancelRunId(null);
     } catch (err: any) {
       toast(err?.message || '终止指令发送失败', 'error');
     }
+    setConfirmBusy(false);
   };
 
   return (
@@ -73,14 +84,6 @@ export function Inspector() {
         <button onClick={() => setTab('feed')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'feed' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { background: 'transparent', color: 'var(--muted)' }}>
           <Activity size={12} /> 执行动态
           {runs.some((r) => r.status === 'running' && r.roomId === activeRoomId) && <span className="dot dot-busy" style={{ width: 5, height: 5 }} />}
-        </button>
-        <button
-          onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-memory'))}
-          className="btn btn-ghost btn-sm flex-shrink-0"
-          style={{ padding: '5px 6px' }}
-          title="群公告与共享记忆"
-        >
-          <BookMarked size={14} />
         </button>
       </div>
 
@@ -132,7 +135,7 @@ export function Inspector() {
                 {selected.source !== 'human' && (
                   <div className="flex items-center gap-2 pt-1">
                     <button onClick={save} disabled={!dirty || saving} className={`btn btn-sm flex-1 ${dirty ? 'btn-primary' : ''}`}><Save size={12} /> {saving ? '保存中' : dirty ? '保存修改' : '已保存'}</button>
-                    <button onClick={remove} className="btn btn-sm btn-danger" title="移出群聊"><Trash2 size={12} /></button>
+                    <button onClick={() => setConfirmRemove(true)} className="btn btn-sm btn-danger" title="移出群聊"><Trash2 size={12} /></button>
                   </div>
                 )}
               </div>
@@ -173,7 +176,7 @@ export function Inspector() {
                       <span className="flex items-center gap-1.5 flex-shrink-0">
                         <span className="font-mono text-[10px]" style={{ color: 'var(--dim)' }}>{r.status === 'running' ? '运行中' : `${(r.durationMs / 1000).toFixed(1)}s`}</span>
                         {r.status === 'running' && (
-                          <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 6px', fontSize: 10 }} onClick={(e) => cancelRun(e, r.id)}>终止</button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={(e) => { e.stopPropagation(); e.preventDefault(); setCancelRunId(r.id); }}>终止</button>
                         )}
                       </span>
                     </summary>
@@ -197,7 +200,7 @@ export function Inspector() {
                   <span className="flex items-center gap-1.5 flex-shrink-0">
                     <span className="font-mono text-[10px]" style={{ color }}>{r.status === 'running' ? 'RUNNING' : r.status.toUpperCase()}</span>
                     {r.status === 'running' && (
-                      <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 6px', fontSize: 10 }} onClick={(e) => cancelRun(e, r.id)}>终止</button>
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => setCancelRunId(r.id)}>终止</button>
                     )}
                   </span>
                 </div>
@@ -208,6 +211,29 @@ export function Inspector() {
           })}
           {roomRuns.length === 0 && <div className="text-center text-xs py-12" style={{ color: 'var(--dim)' }}>实时执行流空闲中</div>}
         </div>
+      )}
+
+      {confirmRemove && selected && (
+        <ConfirmDialog
+          title="移除成员"
+          message={`确定将「${selected.name}」移出群聊吗？该操作不可撤销。`}
+          confirmText="移除成员"
+          danger
+          loading={confirmBusy}
+          onCancel={() => setConfirmRemove(false)}
+          onConfirm={remove}
+        />
+      )}
+      {cancelRunId && (
+        <ConfirmDialog
+          title="终止执行"
+          message="确定终止该智能体当前的运行任务吗？"
+          confirmText="终止运行"
+          danger
+          loading={confirmBusy}
+          onCancel={() => setCancelRunId(null)}
+          onConfirm={() => cancelRun(cancelRunId)}
+        />
       )}
     </aside>
   );

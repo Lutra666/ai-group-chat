@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
+import { copyText } from '../utils/http';
+import { useStore } from '../store';
 
 function textOf(node: any): string {
   if (node == null) return '';
@@ -13,11 +15,19 @@ function textOf(node: any): string {
 
 function PreBlock({ children }: any) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { toast } = useStore();
   const code = textOf(children).replace(/\n$/, '');
-  const copy = () => {
-    navigator.clipboard?.writeText(code);
+
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  const copy = async () => {
+    const ok = await copyText(code);
+    toast(ok ? '已复制' : '复制失败，请手动选择复制', ok ? 'ok' : 'error');
+    if (!ok) return;
     setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1800);
   };
   return (
     <div style={{ position: 'relative' }}>
