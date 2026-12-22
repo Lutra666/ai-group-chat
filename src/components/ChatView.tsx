@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AtSign, CornerUpLeft, ListPlus, Loader2, MessagesSquare, Pause, Pin, Play,
-  Send, SkipForward, Sparkles, Square, X,
+  AtSign, Check, ClipboardList, CornerUpLeft, HelpCircle, ListPlus, Loader2, MessagesSquare, Pause, Pin, Play,
+  RotateCcw, Send, SkipForward, Sparkles, Square, X,
 } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
-import type { Member, Message } from '../types';
+import type { Member, Message, TaskItem } from '../types';
 import { Avatar, SourceBadge } from './Avatar';
 import { Markdown } from './Markdown';
 
@@ -64,15 +64,72 @@ function TaskFromMessageModal({ message, onClose }: { message: Message; onClose:
   );
 }
 
+const TASK_STATUS_META: Record<TaskItem['status'], { label: string; chip: string; color: string }> = {
+  doing: { label: '进行中', chip: 'chip-cyan', color: 'var(--accent2)' },
+  review: { label: '待验收', chip: 'chip-amber', color: 'var(--warn)' },
+  done: { label: '已完成', chip: 'chip-lime', color: 'var(--accent)' },
+  todo: { label: '待办', chip: '', color: 'var(--muted)' },
+};
+
+function TaskActionButtons({ taskId, compact = false }: { taskId: string; compact?: boolean }) {
+  const { toast } = useStore();
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+
+  const patchTask = async (kind: 'approve' | 'reject') => {
+    if (busy) return;
+    setBusy(kind);
+    try {
+      const res = await fetch('/api/tasks/' + taskId, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(kind === 'approve' ? { status: 'done' } : { status: 'doing', runAgent: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      toast(kind === 'approve' ? '已验收通过，任务完成' : '已打回并通知智能体修改');
+    } catch (e: any) {
+      toast(e.message || '任务操作失败', 'error');
+    }
+    setBusy(null);
+  };
+
+  return (
+    <div className={`flex items-center gap-1.5 flex-shrink-0 ${compact ? '' : 'flex-wrap'}`}>
+      <button
+        onClick={() => patchTask('approve')}
+        disabled={!!busy}
+        className="btn btn-primary btn-sm"
+        style={{ fontSize: 11, padding: '3px 8px' }}
+        title="验收通过并完成该任务"
+      >
+        <Check size={11} /> {busy === 'approve' ? '处理中…' : '通过验收'}
+      </button>
+      <button
+        onClick={() => patchTask('reject')}
+        disabled={!!busy}
+        className="btn btn-sm"
+        style={{ fontSize: 11, padding: '3px 8px' }}
+        title="打回任务并通知智能体修改"
+      >
+        <RotateCcw size={11} /> {busy === 'reject' ? '打回中…' : '打回修改'}
+      </button>
+    </div>
+  );
+}
+
 function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
   m: Message; allMessages: Message[]; onReply: (m: Message) => void; onTask: (m: Message) => void; highlight?: boolean;
 }) {
-  const { humanMember, toast, members } = useStore();
+  const { humanMember, toast, members, tasks } = useStore();
   const [openThread, setOpenThread] = useState(false);
   const isHuman = m.author?.source === 'human' || m.authorMemberId === humanMember?.id;
   const authorMember = m.author || members.find((x) => x.id === m.authorMemberId);
   const replies = useMemo(() => allMessages.filter((x) => x.replyToId === m.id || (x.parentId === m.id && x.id !== m.id)), [allMessages, m.id]);
   const quoted = m.replyToId ? allMessages.find((x) => x.id === m.replyToId) : null;
+  const linkedTask = m.metadata?.taskId && !m.metadata?.streaming
+    ? tasks.find((t) => t.id === m.metadata.taskId)
+    : null;
+  const taskMeta = linkedTask ? (TASK_STATUS_META[linkedTask.status] || TASK_STATUS_META.todo) : null;
 
   useEffect(() => { if (highlight) setOpenThread(true); }, [highlight]);
 
@@ -106,6 +163,19 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
           <div className={m.metadata?.streaming ? 'streaming-caret' : ''} style={{ fontSize: 14, lineHeight: 1.75 }}>
             <Markdown text={m.content} />
           </div>
+
+          {linkedTask && taskMeta && (
+            <div className="surface mt-2 px-3 py-2 flex items-center justify-between gap-2.5 flex-wrap" style={{ background: 'var(--card-hover)', borderColor: 'var(--line)' }}>
+              <div className="flex items-center gap-2 min-w-0 text-xs">
+                <ClipboardList size={13} className="flex-shrink-0" color={taskMeta.color} />
+                <span className={`chip ${taskMeta.chip} flex-shrink-0`} style={{ fontSize: 10, padding: '1px 7px' }}>{taskMeta.label}</span>
+                <span className="truncate font-medium" style={{ color: 'var(--muted)' }} title={linkedTask.title}>{linkedTask.title}</span>
+              </div>
+              {(linkedTask.status === 'review' || linkedTask.status === 'doing') && (
+                <TaskActionButtons taskId={linkedTask.id} compact />
+              )}
+            </div>
+          )}
 
           {(m.reactions.length > 0 || m.metadata?.durationMs) && (
             <div className="flex items-center gap-2 mt-2 flex-wrap">
@@ -159,6 +229,8 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
 }
 
 function SystemMessage({ m }: { m: Message }) {
+  const { tasks } = useStore();
+  const linkedTask = m.metadata?.taskId ? tasks.find((t) => t.id === m.metadata.taskId) : null;
   if (m.kind === 'system') {
     return (
       <div className="flex items-center justify-center gap-3 my-4 px-6">
@@ -176,7 +248,11 @@ function SystemMessage({ m }: { m: Message }) {
         <Sparkles size={14} className="flex-shrink-0" color="var(--accent)" />
         <span>{m.content}</span>
       </div>
-      {m.metadata?.taskId && <span className="chip chip-lime flex-shrink-0">已同步看板</span>}
+      {m.metadata?.taskId && (
+        linkedTask?.status === 'review'
+          ? <TaskActionButtons taskId={linkedTask.id} compact />
+          : <span className="chip chip-lime flex-shrink-0">已同步看板</span>
+      )}
     </div>
   );
 }
@@ -191,6 +267,7 @@ export function ChatView() {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [runElapsed, setRunElapsed] = useState(0);
   // Roundtable launcher
   const [rtTopic, setRtTopic] = useState('');
   const [rtRounds, setRtRounds] = useState(2);
@@ -215,6 +292,39 @@ export function ChatView() {
       scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
     }
   }, [rootMessages.length, messages.length, activeChannelId]);
+
+  useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const onFlash = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      const el = document.getElementById('msg-' + id);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('flash-highlight');
+      const timer = setTimeout(() => {
+        el.classList.remove('flash-highlight');
+        timers.delete(timer);
+      }, 2500);
+      timers.add(timer);
+    };
+    window.addEventListener('nexus:flash-message', onFlash);
+    return () => {
+      window.removeEventListener('nexus:flash-message', onFlash);
+      timers.forEach(clearTimeout);
+    };
+  }, []);
+
+  const hasActiveRuns = activeRuns.length > 0;
+  useEffect(() => {
+    if (!hasActiveRuns) { setRunElapsed(0); return; }
+    const startedAt = Date.now();
+    setRunElapsed(0);
+    const timer = setInterval(() => {
+      setRunElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasActiveRuns]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -416,6 +526,7 @@ export function ChatView() {
               {activeRuns.map((r) => `${members.find((m) => m.id === r.memberId)?.name || '智能体'}`).join('、')} 正在思考与执行…
             </span>
             <div className="flex-1 min-w-[80px] h-0.5 rounded-full shimmer-bar" style={{ background: 'var(--accent-line)' }} />
+            <span className="font-mono text-[11px] flex-shrink-0" style={{ color: 'var(--accent)' }}>已运行 {runElapsed}s</span>
           </div>
         </div>
       )}
@@ -465,6 +576,9 @@ export function ChatView() {
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button onClick={() => { setInput(input + (input.endsWith(' ') || !input ? '@' : ' @')); textareaRef.current?.focus(); }} className="btn btn-ghost btn-sm" title="提及成员">
                   <AtSign size={13} />
+                </button>
+                <button onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-shortcuts'))} className="btn btn-ghost btn-sm" title="快捷键一览">
+                  <HelpCircle size={13} />
                 </button>
                 <button onClick={() => { setDecompose(!decompose); if (!input) setInput('请拆解目标：'); }} className={`chip ${decompose ? 'chip-lime' : ''}`} style={{ cursor: 'pointer', padding: '4px 8px' }} title="主持人编排：自动拆解为多个子任务并指派看板">
                   <Sparkles size={11} /> 主持人拆解 {decompose ? '· 开' : ''}
