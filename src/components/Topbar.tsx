@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import { RoomSwitcher } from './RoomSwitcher';
+import { Wrench } from 'lucide-react';
 import { THEMES, applyTheme, getInitialTheme } from '../theme';
 import type { ThemeId } from '../theme';
 
@@ -72,9 +74,7 @@ export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: stri
           <span className="font-display font-bold" style={{ fontSize: 16, letterSpacing: '0.04em' }}>NEXUS</span>
         </div>
         <div className="w-px h-4 flex-shrink-0" style={{ background: 'var(--line-strong)' }} />
-        <div className="font-medium text-[13px] truncate min-w-0 max-w-[200px]" title={activeRoom?.topic || activeRoom?.name}>
-          {activeRoom?.name || '加载中…'}
-        </div>
+        <div className="min-w-0 flex-shrink-0 max-w-[220px]"><RoomSwitcher /></div>
 
         <div className="flex items-center p-0.5 rounded-lg flex-shrink-0 ml-2" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)' }}>
           <button
@@ -134,6 +134,9 @@ export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: stri
               </button>
               <button style={menuItemStyle} className="hover:bg-[var(--card-hover)]" onClick={() => emitOpen('nexus:open-shortcuts')}>
                 <Keyboard size={14} style={{ color: 'var(--muted)' }} /> 快捷键说明
+              </button>
+              <button style={menuItemStyle} className="hover:bg-[var(--card-hover)]" onClick={() => emitOpen('nexus:open-tools')}>
+                <Wrench size={14} style={{ color: 'var(--muted)' }} /> 工具调用设置
               </button>
 
               <div className="my-1.5 border-t" style={{ borderColor: 'var(--line)' }} />

@@ -27,15 +27,6 @@ export function QoderAuthCard() {
     }
   };
 
-  const applyState = (next: AuthState | undefined) => {
-    if (!next) return;
-    if (next.status === 'waiting' && state.status !== 'waiting') {
-      waitingSinceRef.current = Date.now();
-    }
-    if (next.status !== 'waiting') stopPolling();
-    setState(next);
-  };
-
   const pollStatus = async () => {
     try {
       const res = await apiFetch('/api/qoder/login/status');

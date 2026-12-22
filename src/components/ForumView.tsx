@@ -12,7 +12,7 @@ const fmtDate = (iso: string) => {
 };
 
 export function ForumView() {
-  const { activeRoomId, channels, activeChannelId, messages, members, humanMember, toast, selectChannel, setView } = useStore();
+  const { activeRoomId, channels, activeChannelId, messages, members, humanMember, toast, selectChannel } = useStore();
   const forumChannels = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum'), [channels, activeRoomId]);
   const currentForum = forumChannels.find((c) => c.id === activeChannelId) || forumChannels[0];
   const bots = useMemo(() => members.filter((m) => m.roomId === activeRoomId && m.source !== 'human' && m.status !== 'offline'), [members, activeRoomId]);

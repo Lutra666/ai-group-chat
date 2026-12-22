@@ -84,7 +84,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   // Remote package
   const [srvUrl, setSrvUrl] = useState(network?.primaryUrl || 'http://localhost:8787');
   const [rName, setRName] = useState('隔壁电脑的Codex');
-  const [rRole, setRRole] = useState('远程研发');
+  const [rRole] = useState('远程研发');
   const [rAdapter, setRAdapter] = useState('codex');
   const [rCwd, setRCwd] = useState('');
   const [rCmd, setRCmd] = useState('');

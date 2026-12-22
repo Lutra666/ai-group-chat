@@ -8,6 +8,7 @@ import { api } from '../api';
 import type { Member, Message, TaskItem } from '../types';
 import { Avatar, SourceBadge } from './Avatar';
 import { Markdown } from './Markdown';
+import { ToolMessageBlock } from './ToolMessageBlock';
 import { ConfirmDialog } from './Modal';
 import { apiFetch } from '../utils/http';
 
@@ -174,6 +175,7 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
           <div className={m.metadata?.streaming ? 'streaming-caret' : ''} style={{ fontSize: 14, lineHeight: 1.75 }}>
             <Markdown text={m.content} />
           </div>
+          <ToolMessageBlock message={m} />
 
           {linkedTask && taskMeta && (
             <div className="mt-2 pl-3 pr-2 py-1.5 flex items-center justify-between gap-2.5 flex-wrap rounded-r-md" style={{ borderLeft: '2px solid var(--accent)', background: 'var(--card-hover)' }}>

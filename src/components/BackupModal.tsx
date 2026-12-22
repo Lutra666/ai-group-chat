@@ -105,7 +105,7 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
           {/* 版本与统计卡片 */}
           <div className="card-elev p-4">
             <div className="flex items-center justify-between mb-3">
-              <span className="chip chip-lime font-mono">NEXUS V3.1.0</span>
+              <span className="chip chip-lime font-mono">NEXUS V3.2.0</span>
               <span className="text-xs" style={{ color: 'var(--dim)' }}>本地持久化数据</span>
             </div>
             <div className="text-sm font-semibold mb-3">

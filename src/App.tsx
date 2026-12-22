@@ -15,12 +15,14 @@ import { SearchModal } from './components/SearchModal';
 import { BackupModal } from './components/BackupModal';
 import { DialogueModal } from './components/DialogueModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { AdminUnlockModal } from './components/AdminUnlockModal';
+import { ToolGatewaySettings } from './components/ToolGatewaySettings';
 
 function Workspace() {
   const { ready, view, setView, tasks, activeRoomId, channels, messages } = useStore();
   const [wizard, setWizard] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'local' });
   const [swarmOpen, setSwarmOpen] = useState(false);
-  const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup' | 'dialogue' | 'shortcuts'>(null);
+  const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup' | 'dialogue' | 'shortcuts' | 'tools'>(null);
   const [invitePreset, setInvitePreset] = useState('');
 
   useEffect(() => {
@@ -29,6 +31,7 @@ function Workspace() {
     const onBackup = () => setAuxModal('backup');
     const onDialogue = () => setAuxModal('dialogue');
     const onShortcuts = () => setAuxModal('shortcuts');
+    const onTools = () => setAuxModal('tools');
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setAuxModal('search'); }
       const tag = (e.target as HTMLElement)?.tagName;
@@ -41,6 +44,7 @@ function Workspace() {
     window.addEventListener('nexus:open-backup', onBackup);
     window.addEventListener('nexus:open-dialogue', onDialogue);
     window.addEventListener('nexus:open-shortcuts', onShortcuts);
+    window.addEventListener('nexus:open-tools', onTools);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('nexus:open-memory', onMem);
@@ -48,6 +52,7 @@ function Workspace() {
       window.removeEventListener('nexus:open-backup', onBackup);
       window.removeEventListener('nexus:open-dialogue', onDialogue);
       window.removeEventListener('nexus:open-shortcuts', onShortcuts);
+      window.removeEventListener('nexus:open-tools', onTools);
       window.removeEventListener('keydown', onKey);
     };
   }, []);
@@ -123,6 +128,8 @@ function Workspace() {
       {auxModal === 'backup' && <BackupModal onClose={() => setAuxModal(null)} />}
       {auxModal === 'dialogue' && <DialogueModal onClose={() => setAuxModal(null)} />}
       {auxModal === 'shortcuts' && <ShortcutsModal onClose={() => setAuxModal(null)} />}
+      {auxModal === 'tools' && <ToolGatewaySettings onClose={() => setAuxModal(null)} />}
+      <AdminUnlockModal />
       <Toasts />
     </div>
   );
