@@ -10,12 +10,35 @@ import { BoardView } from './components/BoardView';
 import { Inspector } from './components/Inspector';
 import { AgentWizardModal } from './components/AgentWizardModal';
 import { SwarmModal } from './components/SwarmModal';
+import { MemoryModal } from './components/MemoryModal';
+import { SearchModal } from './components/SearchModal';
+import { BackupModal } from './components/BackupModal';
 
 function Workspace() {
   const { ready, view, setView, tasks, activeRoomId, activeChannelId, channels, messages } = useStore();
   const [wizard, setWizard] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'local' });
   const [swarmOpen, setSwarmOpen] = useState(false);
+  const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup'>(null);
   const [invitePreset, setInvitePreset] = useState('');
+
+  useEffect(() => {
+    const onMem = () => setAuxModal('memory');
+    const onSearch = () => setAuxModal('search');
+    const onBackup = () => setAuxModal('backup');
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setAuxModal('search'); }
+    };
+    window.addEventListener('nexus:open-memory', onMem);
+    window.addEventListener('nexus:open-search', onSearch);
+    window.addEventListener('nexus:open-backup', onBackup);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('nexus:open-memory', onMem);
+      window.removeEventListener('nexus:open-search', onSearch);
+      window.removeEventListener('nexus:open-backup', onBackup);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('invite');
@@ -88,6 +111,9 @@ function Workspace() {
 
       {wizard.open && <AgentWizardModal initialTab={wizard.tab} invitePreset={invitePreset} onClose={() => setWizard({ ...wizard, open: false })} />}
       {swarmOpen && <SwarmModal onClose={() => setSwarmOpen(false)} />}
+      {auxModal === 'memory' && <MemoryModal onClose={() => setAuxModal(null)} />}
+      {auxModal === 'search' && <SearchModal onClose={() => setAuxModal(null)} />}
+      {auxModal === 'backup' && <BackupModal onClose={() => setAuxModal(null)} />}
       <Toasts />
     </div>
   );

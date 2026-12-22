@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crosshair, Hexagon, MessagesSquare, Plus, Radio, Wifi, WifiOff } from 'lucide-react';
+import { Archive, BookMarked, Check, Crosshair, Hexagon, MessagesSquare, Plus, Radio, Search, Wifi, WifiOff } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { THEMES, applyTheme, getInitialTheme } from '../theme';
@@ -25,6 +25,8 @@ export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: stri
     setTimeout(() => setCopied(null), 1600);
     toast(`已复制：${text}`);
   };
+
+  const emitOpen = (name: string) => window.dispatchEvent(new CustomEvent(name));
 
   const switchMode = async (mode: 'focus' | 'roundtable') => {
     if (!activeRoom || activeRoom.mode === mode || switching) return;
@@ -101,6 +103,11 @@ export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: stri
           <span>{connected ? 'LIVE' : '重连'}</span>
         </div>
 
+        <div className="flex items-center gap-1">
+          <button onClick={() => emitOpen('nexus:open-search')} className="btn btn-ghost btn-sm" title="全局搜索消息（Ctrl+K）" style={{ padding: '6px 8px' }}><Search size={15} /></button>
+          <button onClick={() => emitOpen('nexus:open-memory')} className="btn btn-ghost btn-sm" title="群公告与共享记忆" style={{ padding: '6px 8px' }}><BookMarked size={15} /></button>
+          <button onClick={() => emitOpen('nexus:open-backup')} className="btn btn-ghost btn-sm hidden xl:inline-flex" title="备份与恢复 / 版本信息" style={{ padding: '6px 8px' }}><Archive size={15} /></button>
+        </div>
         <button onClick={onOpenSwarm} className="btn" style={{ borderColor: 'var(--accent2-line)', background: 'var(--accent2-soft)', color: 'var(--accent2)', fontWeight: 700 }} title="释放多只智能体并行作战">
           <Hexagon size={14} /> 蜂群
         </button>

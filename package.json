@@ -1,6 +1,6 @@
 {
   "name": "nexus-ai-group-chat",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "NEXUS 群智中枢 — 本机/局域网/远程多智能体群聊、论坛与协作看板",

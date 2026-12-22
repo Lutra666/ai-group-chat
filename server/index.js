@@ -9,9 +9,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createDatabase, uid, now } from './db.js';
 import { createOrchestrator } from './orchestrator.js';
 import { createSwarmManager } from './swarm.js';
+import { registerGuestRoutes } from './guest.js';
+import { registerMemoryRoutes } from './memory.js';
+import { registerBackupRoutes } from './backup.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
-import { detectLocalAgents } from './adapters/cli.js';
+import { detectLocalAgents, runCli } from './adapters/cli.js';
+import { resolveQoderScript } from './adapters/qoder.js';
 import { testOpenAIConnection } from './adapters/openai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,7 +49,7 @@ export async function startServer(options = {}) {
   }
 
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '25mb' }));
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
@@ -109,6 +113,29 @@ export async function startServer(options = {}) {
 
   const orchestrator = createOrchestrator({ store, broadcast, externalRunner });
   const swarmManager = createSwarmManager({ store, orchestrator, broadcast });
+
+  registerGuestRoutes(app, { store, broadcast, orchestrator });
+  registerMemoryRoutes(app, { store, broadcast });
+  registerBackupRoutes(app, { store, broadcast });
+
+  app.post('/api/runs/:id/cancel', (req, res) => {
+    if (typeof orchestrator.cancelRun !== 'function') return res.status(400).json({ ok: false, error: '当前运行不支持取消' });
+    const result = orchestrator.cancelRun(req.params.id);
+    res.status(result.ok ? 200 : 404).json(result);
+  });
+  app.get('/api/swarms/:id/export', (req, res) => {
+    if (typeof swarmManager.exportMarkdown !== 'function') return res.status(404).json({ ok: false, error: '暂不支持' });
+    const md = swarmManager.exportMarkdown(req.params.id);
+    if (!md) return res.status(404).json({ ok: false, error: '蜂群记录不存在' });
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="swarm-${req.params.id.slice(-8)}.md"`);
+    res.send(md);
+  });
+  app.post('/api/swarms/:id/to-tasks', (req, res) => {
+    if (typeof swarmManager.toTasks !== 'function') return res.status(400).json({ ok: false, error: '暂不支持' });
+    try { res.json({ ok: true, tasks: swarmManager.toTasks(req.params.id) }); }
+    catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+  });
 
   app.get('/api/swarms', (req, res) => res.json({ swarms: swarmManager.listSwarms(String(req.query.roomId || '')) }));
   app.post('/api/rooms/:id/swarms', async (req, res) => {
@@ -190,6 +217,10 @@ export async function startServer(options = {}) {
 
   app.get('/api/local-agents', async (req, res) => {
     const agents = await detectLocalAgents();
+    const dsh = await runCli({ command: 'dsh', args: ['--version'], timeoutMs: 8000 });
+    agents.push({ type: 'dsh', label: 'DSH (DeepSeek Harness)', command: 'dsh', available: dsh.ok, version: dsh.ok ? (dsh.text || 'dsh').split(/\r?\n/)[0].slice(0, 60) : '未安装或不在 PATH' });
+    const qScript = resolveQoderScript();
+    agents.push({ type: 'qoder', label: 'Qoder CN', command: qScript || 'qoderclicn', available: !!qScript, version: qScript ? '本地 qoderclicn（首次需 login 授权）' : '未安装' });
     res.json({ agents, checkedAt: now() });
   });
   app.post('/api/agents/test-openai', async (req, res) => {
