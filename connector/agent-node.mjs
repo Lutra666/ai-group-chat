@@ -186,9 +186,18 @@ function send(obj) {
   }
 }
 
+function normalizeWsBase(raw) {
+  let u = String(raw || '').trim().replace(/\/+$/, '');
+  if (u.startsWith('http://')) u = 'ws://' + u.slice(7);
+  else if (u.startsWith('https://')) u = 'wss://' + u.slice(8);
+  if (!u.endsWith('/ws/node')) u += '/ws/node';
+  return u;
+}
+
 function connect() {
-  const wsUrl = `${cfg.url}${cfg.url.includes('?') ? '&' : '?'}token=${encodeURIComponent(cfg.token)}`;
-  console.log(`[NEXUS] 正在连接 ${cfg.url} ...（成员名：${cfg.name}，适配器：${cfg.adapter}）`);
+  const base = normalizeWsBase(cfg.url);
+  const wsUrl = `${base}${base.includes('?') ? '&' : '?'}token=${encodeURIComponent(cfg.token)}`;
+  console.log(`[NEXUS] 正在连接 ${base} ...（成员名：${cfg.name}，适配器：${cfg.adapter}）`);
   try { ws = new WebSocket(wsUrl); } catch (e) {
     console.error('[NEXUS] 地址无效：', e.message);
     setTimeout(connect, retryDelay); return;
