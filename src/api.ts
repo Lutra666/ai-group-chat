@@ -1,15 +1,13 @@
-import { getAdminToken } from './utils/http';
+import { apiFetch } from './utils/http';
 
 async function request<T = any>(url: string, method = 'GET', body?: any, headers: Record<string, string> = {}): Promise<T> {
-  const adminToken = getAdminToken();
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     method,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
