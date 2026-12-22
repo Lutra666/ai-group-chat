@@ -1,0 +1,322 @@
+import { invokeAgent, buildSystemPrompt } from './adapters/index.js';
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function parseMentions(content = '', members = []) {
+  const text = String(content);
+  const bots = members.filter((m) => m.source !== 'human');
+  if (/(?:^|\s)@(all|所有人|全体)(?=$|\s|[，。！？,.!?：:])/i.test(text)) return bots;
+  const hits = [];
+  const seen = new Set();
+  const sorted = [...members].sort((a, b) => b.name.length - a.name.length);
+  for (const m of sorted) {
+    if (m.source === 'human' || seen.has(m.id)) continue;
+    const re = new RegExp(`@${escapeRe(m.name)}(?=$|[\\s，。！？,.!?：:；;、\\n])`, 'i');
+    if (re.test(text)) { seen.add(m.id); hits.push(m); }
+  }
+  return hits.sort((a, b) => {
+    const ia = text.toLowerCase().indexOf(`@${a.name.toLowerCase()}`);
+    const ib = text.toLowerCase().indexOf(`@${b.name.toLowerCase()}`);
+    return ia - ib;
+  });
+}
+
+export function shouldTriggerFocus(member, message, opts = {}) {
+  if (member.source === 'human' || (member.status === 'offline' && member.adapterType !== 'bridge')) return false;
+  if (message.authorMemberId === member.id) return false;
+  const chainDepth = opts.chainDepth ?? message.metadata?.chainDepth ?? 0;
+  const meta = message.metadata || {};
+  if (Array.isArray(meta.targetMemberIds) && meta.targetMemberIds.includes(member.id)) return chainDepth < 3;
+
+  const knownAuthor = opts.allMembers?.find((m) => m.id === message.authorMemberId);
+  const authorSource = opts.authorSource ?? message.metadata?._authorSource ?? knownAuthor?.source ?? (chainDepth > 0 ? 'agent' : 'human');
+  const authorIsHuman = authorSource === 'human';
+  const nameRe = new RegExp(`@${escapeRe(member.name)}(?=$|[\\s，。！？,.!?：:；;、\\n])`, 'i');
+  const allRe = /(?:^|\s)@(all|所有人)(?=$|\s|[，。！？,.!?])/i;
+  if (authorIsHuman) {
+    return nameRe.test(message.content) || allRe.test(message.content);
+  }
+  if (chainDepth >= 2) return false;
+  return nameRe.test(message.content) && !allRe.test(message.content);
+}
+
+export function createOrchestrator({ store, broadcast, externalRunner, invoke = invokeAgent, logger = console }) {
+  let activeCount = 0;
+  const MAX_GLOBAL = 4;
+  const waiters = [];
+  const memberChains = new Map();
+  const controllers = new Map();
+
+  async function withGlobalSlot(fn) {
+    if (activeCount >= MAX_GLOBAL) {
+      await new Promise((r) => waiters.push(r));
+    }
+    activeCount++;
+    try { return await fn(); } finally {
+      activeCount--;
+      const next = waiters.shift();
+      if (next) next();
+    }
+  }
+
+  function roomHistory(roomId, excludeId) {
+    return store.listMessages({ roomId, limit: 14 })
+      .filter((m) => m.id !== excludeId && !m.metadata?.streaming && m.kind !== 'task_event')
+      .map((m) => ({ name: m.author?.name || '成员', content: m.content }));
+  }
+
+  function defaultGroupChannel(roomId) {
+    return store.listChannels(roomId).find((c) => c.kind === 'group');
+  }
+
+  async function runMemberInner(member, prompt, opts = {}) {
+    const room = store.getRoom(member.roomId);
+    const channelId = opts.channelId || opts.taskChannelId || defaultGroupChannel(member.roomId)?.id;
+    if (!room || !channelId) return null;
+    const triggerType = opts.triggerType || 'mention';
+    const run = store.createRun({ roomId: room.id, taskId: opts.taskId || null, messageId: opts.sourceMessageId || null, memberId: member.id, triggerType, status: 'running', prompt: prompt.slice(0, 2000), startedAt: new Date().toISOString() });
+    store.touchMember(member.id, 'busy');
+    broadcast('member.updated', { member: store.getMember(member.id) });
+    broadcast('run.started', { run });
+
+    const placeholder = store.createMessage({
+      roomId: room.id, channelId, authorMemberId: member.id,
+      kind: opts.kind || 'chat', title: opts.title || '', content: '正在思考与执行…',
+      replyToId: opts.replyToId || null, parentId: opts.parentId || null,
+      metadata: { streaming: true, runId: run.id, triggerType, demo: member.source === 'demo' },
+    });
+    broadcast('message.created', { message: placeholder });
+
+    const controller = new AbortController();
+    controllers.set(run.id, controller);
+    let streamed = '';
+    let lastFlush = 0;
+    const flushStream = (force = false) => {
+      const nowMs = Date.now();
+      if (!force && nowMs - lastFlush < 180) return;
+      lastFlush = nowMs;
+      const updated = store.updateMessage(placeholder.id, { content: streamed || '正在思考与执行…' });
+      broadcast('message.updated', { message: updated, delta: force ? '' : undefined });
+    };
+    const onToken = (chunk) => {
+      streamed += chunk;
+      broadcast('run.output', { runId: run.id, memberId: member.id, delta: chunk });
+      flushStream();
+    };
+
+    const context = { room, history: roomHistory(room.id, placeholder.id), channelId, runId: run.id, signal: controller.signal };
+    const started = Date.now();
+    let result;
+    try {
+      result = await withGlobalSlot(() => {
+        if (externalRunner && externalRunner.canHandle(member)) {
+          return externalRunner.run(member, prompt, context, onToken);
+        }
+        return invoke(member, prompt, context, onToken);
+      });
+    } catch (e) {
+      result = { text: `执行异常：${e.message}`, meta: { ok: false, error: e.message } };
+    }
+    const text = (result?.text || '').trim() || '（智能体未返回文本内容）';
+    const finalMsg = store.updateMessage(placeholder.id, {
+      content: text,
+      metadata: { streaming: false, runId: run.id, triggerType, demo: member.source === 'demo', ok: result?.meta?.ok !== false, durationMs: result?.meta?.durationMs || Date.now() - started, taskId: opts.taskId || null },
+    });
+    const finishedRun = store.updateRun(run.id, {
+      status: result?.meta?.ok === false ? 'error' : 'done',
+      output: text, error: result?.meta?.ok === false ? text.slice(0, 400) : '',
+      finishedAt: new Date().toISOString(), durationMs: Date.now() - started,
+    });
+    controllers.delete(run.id);
+    store.touchMember(member.id, member.source === 'remote' && member.nodeId ? 'online' : 'online');
+    broadcast('message.updated', { message: finalMsg, runFinished: true });
+    broadcast('run.finished', { run: finishedRun });
+    broadcast('member.updated', { member: store.getMember(member.id) });
+    return { text, meta: result?.meta || {}, run: finishedRun, message: finalMsg };
+  }
+
+  function runMember(member, prompt, opts = {}) {
+    const prev = memberChains.get(member.id) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => runMemberInner(member, prompt, opts));
+    memberChains.set(member.id, next);
+    return next;
+  }
+
+  async function handleMessage(message) {
+    const room = store.getRoom(message.roomId);
+    if (!room) return;
+    const author = message.authorMemberId ? store.getMember(message.authorMemberId) : null;
+    const members = store.listMembers(room.id);
+    const meta = message.metadata || {};
+    const chainDepth = meta.chainDepth || 0;
+
+    if (meta.decompose && (author?.source === 'human' || !author)) {
+      await decomposeGoal(message, author);
+      return;
+    }
+    if (room.mode !== 'focus') return;
+    if (author?.source !== 'human' && !parseMentions(message.content, members).length) return;
+
+    const targets = members.filter((m) => shouldTriggerFocus(m, { ...message, metadata: { ...meta, _authorSource: author?.source || 'human' } }, { chainDepth, allMembers: members, authorSource: author?.source }));
+    if (!targets.length) return;
+    targets.slice(0, 6).forEach((m, idx) => {
+      const prompt = author?.source === 'human'
+        ? `${author?.name || '主持人'} 在群里说：\n${message.content}`
+        : `${author?.name || '成员'} 在群里 @ 你：\n${message.content}`;
+      runMember(m, prompt, {
+        channelId: message.channelId, sourceMessageId: message.id,
+        triggerType: 'mention', chainDepth: chainDepth + 1,
+        replyToId: message.kind === 'reply' ? (message.replyToId || message.id) : (message.kind === 'post' ? message.id : null),
+      }).catch((e) => logger.error?.(e));
+    });
+  }
+
+  async function runTask(taskId) {
+    const task = store.getTask(taskId);
+    if (!task || !task.assigneeMemberId) return null;
+    const member = store.getMember(task.assigneeMemberId);
+    if (!member || member.status === 'offline') return null;
+    store.updateTask(task.id, { status: 'doing' });
+    broadcast('task.updated', { task: store.getTask(task.id) });
+    const prompt = `【分配给你的任务】${task.title}\n【任务说明】${task.description || '请结合群聊上下文完成'}\n请给出结构化、可直接使用的交付结果。完成后我会将结果移入待验收。`;
+    const res = await runMember(member, prompt, {
+      channelId: task.channelId || defaultGroupChannel(task.roomId)?.id,
+      taskId: task.id, sourceMessageId: task.sourceMessageId || null, triggerType: 'task', chainDepth: 0,
+    });
+    if (res) {
+      const updated = store.updateTask(task.id, { status: 'review', result: res.text });
+      broadcast('task.updated', { task: updated });
+      const chId = task.channelId || defaultGroupChannel(task.roomId)?.id;
+      const sys = store.createMessage({
+        roomId: task.roomId, channelId: chId, authorMemberId: null,
+        kind: 'task_event', content: `任务「${task.title}」已由 ${member.name} 执行完成，请验收。`,
+        metadata: { taskId: task.id, status: 'review' },
+      });
+      broadcast('message.created', { message: sys });
+    }
+    return res;
+  }
+
+  async function decomposeGoal(message, author) {
+    const goal = message.content.replace(/@[\w\u4e00-\u9fa5-]+/g, '').trim() || message.content;
+    const bots = store.listMembers(message.roomId).filter((m) => m.source !== 'human' && m.status !== 'offline');
+    const pick = (re, fallbackIdx) => bots.find((m) => re.test(`${m.roleTitle} ${m.name}`)) || bots[fallbackIdx % Math.max(1, bots.length)];
+    const stages = [
+      { title: `需求拆解与边界确认：${goal.slice(0, 24)}`, desc: `围绕目标「${goal}」梳理核心需求、约束、优先级和验收标准。`, member: pick(/产品|规划|经理|PM/i, 0) },
+      { title: `方案与架构设计：${goal.slice(0, 24)}`, desc: `针对目标「${goal}」给出技术架构、模块划分与关键取舍。`, member: pick(/架构|设计/i, 1) },
+      { title: `执行实现与原型：${goal.slice(0, 24)}`, desc: `根据目标「${goal}」产出核心实现步骤、关键代码或可执行方案。`, member: pick(/研发|工程|开发|Codex/i, 2) },
+      { title: `质量评审与验收：${goal.slice(0, 24)}`, desc: `审视目标「${goal}」的潜在风险，给出测试清单与验收结论。`, member: pick(/评审|测试|质量|QA/i, 3) },
+    ];
+    const sys = store.createMessage({
+      roomId: message.roomId, channelId: message.channelId, authorMemberId: author?.id || null,
+      kind: 'task_event', content: `🧭 主持人编排已启动：围绕「${goal.slice(0, 40)}」拆解为 ${stages.length} 个子任务并指派负责人。`,
+      metadata: { decompose: true },
+    });
+    broadcast('message.created', { message: sys });
+    for (const s of stages) {
+      const task = store.createTask({
+        roomId: message.roomId, channelId: message.channelId, title: s.title,
+        description: `${s.desc}\n\n原始需求（by ${author?.name || '主持人'}）：${goal}`,
+        assigneeMemberId: s.member?.id || null, priority: 'high', sourceMessageId: message.id,
+      });
+      broadcast('task.created', { task });
+      if (s.member) void runTask(task.id);
+    }
+  }
+
+  const rtStates = new Map();
+  const rtGenerations = new Map();
+
+  function getRoundtableState(roomId) {
+    return rtStates.get(roomId) || { active: false, round: 0, maxRounds: 0, paused: false, queue: [], currentIndex: 0 };
+  }
+
+  function broadcastRt(roomId) {
+    broadcast('roundtable.state', { roomId, state: getRoundtableState(roomId) });
+  }
+
+  async function startRoundtable({ roomId, topic, channelId, memberIds, maxRounds = 2 }) {
+    const room = store.getRoom(roomId);
+    if (!room) throw new Error('房间不存在');
+    const chId = channelId || defaultGroupChannel(roomId)?.id;
+    let ids = Array.isArray(memberIds) && memberIds.length
+      ? memberIds
+      : store.listMembers(roomId).filter((m) => m.source !== 'human' && m.status !== 'offline').slice(0, 4).map((m) => m.id);
+    const queue = ids.filter((id) => store.getMember(id)?.source !== 'human');
+    if (!queue.length) throw new Error('请至少选择一位在线智能体参与圆桌');
+    const prevGen = rtGenerations.get(roomId) || 0;
+    rtGenerations.set(roomId, prevGen + 1);
+    const gen = prevGen + 1;
+    const state = {
+      active: true, topic: String(topic || '开放议题'), channelId: chId,
+      round: 1, maxRounds: Math.max(1, Math.min(5, Number(maxRounds) || 1)),
+      queue, currentIndex: 0, currentMemberId: null, paused: false,
+    };
+    rtStates.set(roomId, state);
+    store.updateRoom(roomId, { mode: 'roundtable' });
+    broadcast('room.updated', { room: store.getRoom(roomId) });
+    broadcastRt(roomId);
+    const sys = store.createMessage({
+      roomId, channelId: chId, authorMemberId: null, kind: 'system',
+      content: `🎙️ 圆桌讨论开始｜议题：${state.topic}｜共 ${state.maxRounds} 轮 · ${queue.length} 位智能体参与`,
+    });
+    broadcast('message.created', { message: sys });
+    void loopRoundtable(roomId, gen);
+    return state;
+  }
+
+  async function loopRoundtable(roomId, gen) {
+    const state = rtStates.get(roomId);
+    while (state?.active && rtGenerations.get(roomId) === gen) {
+      if (state.paused) { await sleep(350); continue; }
+      if (state.currentIndex >= state.queue.length) {
+        if (state.round >= state.maxRounds) break;
+        state.round++;
+        state.currentIndex = 0;
+        const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: `—— 第 ${state.round} / ${state.maxRounds} 轮 ——` });
+        broadcast('message.created', { message: sys });
+      }
+      const memberId = state.queue[state.currentIndex];
+      const member = store.getMember(memberId);
+      state.currentMemberId = memberId;
+      broadcastRt(roomId);
+      if (!member || member.status === 'offline') { state.currentIndex++; continue; }
+      const prompt = `【圆桌讨论 · 第 ${state.round}/${state.maxRounds} 轮】\n议题：${state.topic}\n请你基于以上群里的最新发言发表自己的观点，可以赞同、补充或反驳前面的同学，控制在 180 字左右，不要重复别人已经说过的内容。`;
+      await runMember(member, prompt, { channelId: state.channelId, triggerType: 'roundtable', chainDepth: 0 });
+      state.currentIndex++;
+      broadcastRt(roomId);
+      await sleep(350);
+    }
+    if (rtGenerations.get(roomId) !== gen) return;
+    if (state) {
+      state.active = false;
+      state.currentMemberId = null;
+      broadcastRt(roomId);
+      if (state.topic) {
+        const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: `✅ 圆桌讨论已结束｜议题：${state.topic}。以上内容已归档，可随时发起新一轮讨论或转为任务。` });
+        broadcast('message.created', { message: sys });
+      }
+    }
+  }
+
+  function roundtableAction(roomId, action, payload = {}) {
+    const state = rtStates.get(roomId);
+    if (action === 'start') return startRoundtable({ roomId, ...payload });
+    if (!state) return getRoundtableState(roomId);
+    if (action === 'pause') state.paused = true;
+    if (action === 'resume') state.paused = false;
+    if (action === 'next') state.currentIndex++;
+    if (action === 'stop' || action === 'finish') {
+      state.active = false;
+      state.currentMemberId = null;
+      rtGenerations.set(roomId, (rtGenerations.get(roomId) || 0) + 1);
+      const sys = store.createMessage({ roomId, channelId: state.channelId, kind: 'system', content: '⏹️ 圆桌讨论已被主持人结束。' });
+      broadcast('message.created', { message: sys });
+    }
+    broadcastRt(roomId);
+    return state;
+  }
+
+  return { handleMessage, runMember, runTask, decomposeGoal, startRoundtable, roundtableAction, getRoundtableState };
+}
