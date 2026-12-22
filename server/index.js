@@ -17,6 +17,7 @@ import { createDialogueManager } from './dialogue.js';
 import { createQoderAuthManager } from './qoderAuth.js';
 import { createRagContext } from './memory-rag.js';
 import { createToolGateway } from './toolGateway.js';
+import { startDiscoveryResponder } from './discovery.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
 import { detectLocalAgents, runCli } from './adapters/cli.js';
@@ -227,6 +228,11 @@ export async function startServer(options = {}) {
   const humanFor = (roomId) => store.listMembers(roomId).find((m) => m.source === 'human') || store.createMember({ roomId, name: '我', roleTitle: '群主 · 主持人', source: 'human', adapterType: 'human', avatarColor: '#FBBF24' });
 
   app.get('/api/health', (req, res) => res.json({ ok: true, name: 'NEXUS', time: now() }));
+  app.get('/api/download/android-apk', (req, res) => {
+    const apkPath = path.join(ROOT, 'android', 'dist', 'NEXUS-Android-v1.0.apk');
+    if (!fs.existsSync(apkPath)) return res.status(404).json({ ok: false, error: 'APK 尚未构建，请在项目目录运行 npm run build:apk' });
+    res.download(apkPath, 'NEXUS-Android-v1.0.apk');
+  });
 
   app.post('/api/qoder/login/start', adminGuard, (req, res) => {
     try { res.json({ ok: true, state: qoderAuth.startLogin({}) }); }
@@ -688,12 +694,23 @@ export async function startServer(options = {}) {
     httpServer.listen(port, host, resolve);
   });
   const actualPort = httpServer.address().port;
+  let discovery = null;
+  if (options.discovery !== false) {
+    discovery = startDiscoveryResponder({
+      port: Number(process.env.NEXUS_DISCOVERY_PORT || 47888),
+      httpPort: actualPort,
+      getRoomName: () => store.listRooms()[0]?.name || 'NEXUS',
+      getInviteCode: () => store.listRooms()[0]?.inviteCode || '',
+      onError: (err) => console.error('[discovery]', err?.message || err),
+    });
+  }
 
   return {
     port: actualPort, app, httpServer, store, orchestrator, nodeHub, adminToken,
-    broadcast,
+    broadcast, discovery,
     close: () => new Promise((resolve) => {
       try { qoderAuth.dispose(); } catch {}
+      try { discovery?.close(); } catch {}
       for (const abortPoll of [...activePollAborts]) { try { abortPoll(); } catch {} }
       activePollAborts.clear();
       for (const entry of [...bridgeResolvers.values()]) {
