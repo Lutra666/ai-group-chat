@@ -138,7 +138,7 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
       clientsBySocket.delete(ws);
     });
 
-    safeSend(ws, { type: 'hello', authenticated: !!meta.authed });
+    safeSend(ws, { type: 'hello', authenticated: !!clientsBySocket.get(ws)?.authed });
   });
 
   function bindMember(ws, member, fallbackName) {
