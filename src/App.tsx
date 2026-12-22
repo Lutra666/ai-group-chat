@@ -96,7 +96,7 @@ function Workspace() {
 function Toasts() {
   const { toasts } = useStore();
   return (
-    <div className="fixed right-5 bottom-24 z-[120] flex flex-col gap-2 pointer-events-none" style={{ maxWidth: 380 }}>
+    <div className="flex flex-col gap-2 pointer-events-none" style={{ position: 'fixed', top: 78, left: '50%', transform: 'translateX(-50%)', width: 420, maxWidth: '90vw', zIndex: 120 }}>
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
