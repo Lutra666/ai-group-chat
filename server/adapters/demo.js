@@ -2,7 +2,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function runDemo(member, prompt, context = {}, onToken) {
   const role = member.roleTitle || '协作者';
-  const cleaned = prompt.includes('议题：') ? (prompt.match(/议题：([^\n]+)/)?.[1] || prompt) : prompt.replace(/^[\s\S]*?在群里(?:说| @ 你)：\s*/, '');
+  const cleaned = prompt.includes('【总目标】')
+    ? (prompt.match(/【总目标】([^\n]+)/)?.[1] || prompt)
+    : prompt.includes('议题：')
+      ? (prompt.match(/议题：([^\n]+)/)?.[1] || prompt)
+      : prompt.replace(/^[\s\S]*?在群里(?:说| @ 你)：\s*/, '');
   const topic = cleaned.replace(/@[\w\u4e00-\u9fa5-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 70) || '当前议题';
   const name = member.name;
   const sr = member.config?.swarmRole;
