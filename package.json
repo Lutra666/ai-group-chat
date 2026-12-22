@@ -10,7 +10,8 @@
     "server": "node --disable-warning=ExperimentalWarning server/index.js",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --disable-warning=ExperimentalWarning node_modules/vitest/vitest.mjs run",
-    "connector": "node --disable-warning=ExperimentalWarning connector/index.mjs"
+    "connector": "node --disable-warning=ExperimentalWarning connector/index.mjs",
+    "pack:invite": "node scripts/make-invite-pack.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
