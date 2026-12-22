@@ -15,7 +15,8 @@
     "lint": "eslint src scripts mcp desktop",
     "electron": "electron .",
     "dist:win": "node scripts/build-desktop.mjs --win nsis",
-    "dist:portable": "node scripts/build-desktop.mjs --win portable"
+    "dist:portable": "node scripts/build-desktop.mjs --win portable",
+    "build:apk": "node scripts/build-android.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",

@@ -7,3 +7,6 @@ release-dist/
 workspaces/*/
 !.gitkeep
 .design-qa/
+android/build/
+android/dist/
+android/debug.keystore
