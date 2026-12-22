@@ -24,14 +24,14 @@ function CopyBox({ text, label }: { text: string; label?: string }) {
     setTimeout(() => setOk(false), 1800);
   };
   return (
-    <div className="rounded-xl border overflow-hidden" style={{ background: '#0A0D13', borderColor: 'var(--line)' }}>
-      <div className="flex items-center justify-between px-3 py-1.5 border-b" style={{ borderColor: 'var(--line)', background: 'rgba(255,255,255,0.02)' }}>
-        <span className="text-[10.5px] font-mono" style={{ color: 'var(--dim)' }}>{label || '命令'}</span>
-        <button onClick={copy} className="btn btn-ghost btn-sm" style={{ padding: '2px 7px' }}>
-          {ok ? <Check size={12} color="var(--lime)" /> : <Copy size={12} />} {ok ? '已复制' : '复制'}
+    <div className="rounded-xl border overflow-hidden" style={{ background: 'var(--code-bg)', borderColor: 'var(--line)' }}>
+      <div className="flex items-center justify-between px-3 py-1.5 border-b" style={{ borderColor: 'var(--line)', background: 'rgba(128,128,128,0.08)' }}>
+        <span className="text-[10.5px] font-mono" style={{ color: 'var(--code-text)', opacity: 0.7 }}>{label || '命令'}</span>
+        <button onClick={copy} className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', color: 'var(--code-text)' }}>
+          {ok ? <Check size={12} color="var(--accent)" /> : <Copy size={12} />} {ok ? '已复制' : '复制'}
         </button>
       </div>
-      <pre className="px-3 py-2.5 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all m-0" style={{ color: '#D6F59A' }}>{text}</pre>
+      <pre className="px-3 py-2.5 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all m-0" style={{ color: 'var(--code-text)' }}>{text}</pre>
     </div>
   );
 }
@@ -234,7 +234,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
         <div className="px-5 pt-4 pb-3 border-b" style={{ borderColor: 'var(--line)' }}>
           <div className="flex items-center justify-between mb-3.5">
             <div>
-              <div className="font-bold text-base flex items-center gap-2"><Plug size={17} color="var(--lime)" /> 接入智能体 · 跨机互联中心</div>
+              <div className="font-bold text-base flex items-center gap-2"><Plug size={17} color="var(--accent)" /> 接入智能体 · 跨机互联中心</div>
               <div className="text-xs mt-0.5" style={{ color: 'var(--dim)' }}>把本机 CLI、API 模型、异地电脑或自研程序接进同一个工作群</div>
             </div>
             <button onClick={onClose} className="btn btn-ghost btn-sm"><X size={17} /></button>
@@ -244,7 +244,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
               const Icon = t.icon;
               const on = tab === t.id;
               return (
-                <button key={t.id} onClick={() => setTab(t.id)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium flex-shrink-0 transition-all" style={on ? { background: 'rgba(196,243,91,0.12)', color: 'var(--lime)', boxShadow: 'inset 0 0 0 1px rgba(196,243,91,0.25)' } : { color: 'var(--muted)' }}>
+                <button key={t.id} onClick={() => setTab(t.id)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium flex-shrink-0 transition-all" style={on ? { background: 'var(--accent-soft)', color: 'var(--accent)', boxShadow: 'inset 0 0 0 1px var(--accent-line)' } : { color: 'var(--muted)' }}>
                   <Icon size={13} /> {t.label}
                 </button>
               );
@@ -268,13 +268,13 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                   const info = localAgents.find((a) => a.type === item.type);
                   const on = selCli === item.type;
                   return (
-                    <button key={item.type} onClick={() => pickCli(item.type)} className="text-left p-3.5 rounded-xl border transition-all" style={on ? { background: 'rgba(196,243,91,0.08)', borderColor: 'rgba(196,243,91,0.4)' } : { borderColor: 'var(--line)', background: 'rgba(255,255,255,0.02)' }}>
+                    <button key={item.type} onClick={() => pickCli(item.type)} className="text-left p-3.5 rounded-xl border transition-all" style={on ? { background: 'var(--accent-soft)', borderColor: 'var(--accent-line)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}>
                       <div className="flex items-center justify-between mb-1.5">
                         <span className="font-semibold text-sm">{item.label}</span>
                         {scanning ? <RefreshCw size={12} className="spin" /> : info?.available ? <span className="chip chip-lime">已就绪</span> : <span className="chip">未检测到</span>}
                       </div>
                       <div className="text-[11px] mb-1.5" style={{ color: 'var(--dim)' }}>{item.desc}</div>
-                      <div className="font-mono text-[10px] truncate" style={{ color: info?.available ? 'var(--cyan)' : 'var(--dim)' }}>{info?.version || '可手动指定路径'}</div>
+                      <div className="font-mono text-[10px] truncate" style={{ color: info?.available ? 'var(--accent2)' : 'var(--dim)' }}>{info?.version || '可手动指定路径'}</div>
                     </button>
                   );
                 })}
@@ -304,8 +304,8 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                   )}
                 </div>
                 {selCli === 'custom' && (
-                  <div className="p-3 rounded-lg space-y-2.5" style={{ background: 'rgba(0,0,0,0.25)' }}>
-                    <div className="text-[11px]" style={{ color: 'var(--cyan)' }}>Qoder 提示：若本机有 Qoder CLI 或可执行脚本，在此填可执行文件路径；也可接入任意 Python/Node Agent 脚本。</div>
+                  <div className="p-3 rounded-lg space-y-2.5" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)' }}>
+                    <div className="text-[11px]" style={{ color: 'var(--accent2)' }}>Qoder 提示：若本机有 Qoder CLI 或可执行脚本，在此填可执行文件路径；也可接入任意 Python/Node Agent 脚本。</div>
                     <div className="grid grid-cols-2 gap-3">
                       <div><label className="label">可执行文件</label><input className="input font-mono text-xs" value={customCmd} onChange={(e) => setCustomCmd(e.target.value)} placeholder="如 python 或 node 或命令全路径" /></div>
                       <div><label className="label">参数模板（英文逗号分隔）</label><input className="input font-mono text-xs" value={customArgs} onChange={(e) => setCustomArgs(e.target.value)} placeholder="如 run.py,--mode,agent" /></div>
@@ -345,7 +345,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                 <div><label className="label">API Key（Ollama 等本地服务可留空）</label><input type="password" className="input font-mono text-xs" value={oai.apiKey} onChange={(e) => setOai({ ...oai, apiKey: e.target.value })} placeholder="sk-..." /></div>
                 <div><label className="label">人设提示词（可选）</label><input className="input" value={oai.persona} onChange={(e) => setOai({ ...oai, persona: e.target.value })} placeholder="例如：说话犀利、专门挑刺的资深架构评审" /></div>
               </div>
-              {testResult && <div className="p-3 rounded-lg text-xs font-mono" style={{ background: testResult.ok ? 'rgba(196,243,91,0.08)' : 'rgba(251,113,133,0.1)', color: testResult.ok ? 'var(--lime)' : 'var(--rose)' }}>{testResult.text}</div>}
+              {testResult && <div className="p-3 rounded-lg text-xs font-mono" style={{ background: testResult.ok ? 'var(--accent-soft)' : 'rgba(239,68,68,0.08)', color: testResult.ok ? 'var(--ok)' : 'var(--danger)' }}>{testResult.text}</div>}
               <div className="flex justify-end gap-2">
                 <button onClick={testOpenAI} disabled={busy} className="btn">测试连接</button>
                 <button onClick={saveOpenAI} disabled={busy} className="btn btn-primary">保存并接入</button>
@@ -356,9 +356,9 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
           {tab === 'remote' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl corner-card flex flex-col justify-between" style={{ background: 'linear-gradient(145deg, rgba(196,243,91,0.08), rgba(16,20,29,0.9))', border: '1px solid rgba(196,243,91,0.22)' }}>
+                <div className="p-4 rounded-xl corner-card flex flex-col justify-between" style={{ background: 'linear-gradient(145deg, var(--accent-soft), var(--card))', border: '1px solid var(--accent-line)' }}>
                   <div>
-                    <div className="text-[11px] font-mono mb-1" style={{ color: 'var(--lime)' }}>ROOM INVITE CODE</div>
+                    <div className="text-[11px] font-mono mb-1" style={{ color: 'var(--accent)' }}>ROOM INVITE CODE</div>
                     <div className="font-display text-3xl font-bold tracking-wider mb-2">{activeRoom?.inviteCode}</div>
                     <div className="text-[11px] leading-relaxed" style={{ color: 'var(--muted)' }}>任何装有 Node 22+ 的电脑都能凭此码把智能体接进来，无需开端口。</div>
                   </div>
@@ -400,15 +400,15 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="p-4 rounded-xl glass flex flex-col justify-between gap-3" style={{ background: 'rgba(196,243,91,0.04)', borderColor: 'rgba(196,243,91,0.2)' }}>
+                <div className="p-4 rounded-xl glass flex flex-col justify-between gap-3" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-line)' }}>
                   <div>
-                    <div className="text-xs font-bold text-white mb-1">方式 A · 下载预配置单文件（最省事）</div>
+                    <div className="text-xs font-bold mb-1">方式 A · 下载预配置单文件（最省事）</div>
                     <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>下载后把这一个 <code className="font-mono text-[11px]">agent-node.mjs</code> 发给朋友，零 npm 依赖。</div>
                   </div>
                   <a href={localPkgUrl} download="agent-node.mjs" className="btn btn-primary w-full"><Download size={14} /> 下载 agent-node.mjs</a>
                 </div>
                 <div className="p-4 rounded-xl surface flex flex-col justify-between gap-2">
-                  <div className="text-xs font-bold text-white">对方电脑上运行：</div>
+                  <div className="text-xs font-bold">对方电脑上运行：</div>
                   <CopyBox text={rAdapter === 'codex' || rAdapter === 'claude' || rAdapter === 'echo' ? `node agent-node.mjs` : remoteCliCommand} label="若用下载的单文件（配置已内置）直接运行 node agent-node.mjs" />
                   {rAdapter !== 'codex' && rAdapter !== 'claude' && rAdapter !== 'echo' && (
                     <div className="text-[10.5px]" style={{ color: 'var(--dim)' }}>下载的单文件已内置参数，直接运行 <code>node agent-node.mjs</code> 亦可。</div>
@@ -424,12 +424,12 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
           {tab === 'open' && (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <button onClick={() => setOMode('http')} className="text-left p-3.5 rounded-xl border" style={oMode === 'http' ? { borderColor: 'rgba(196,243,91,0.4)', background: 'rgba(196,243,91,0.07)' } : { borderColor: 'var(--line)' }}>
-                  <div className="font-semibold text-xs mb-1 text-white">HTTP 长轮询领任务（推荐）</div>
+                <button onClick={() => setOMode('http')} className="text-left p-3.5 rounded-xl border" style={oMode === 'http' ? { borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}>
+                  <div className="font-semibold text-xs mb-1">HTTP 长轮询领任务（推荐）</div>
                   <div className="text-[11px]" style={{ color: 'var(--muted)' }}>外部程序定时轮询中枢，被 @ 时领到任务并提交回复。适合 Python / 自研 Agent / Coze 工作流脚本。</div>
                 </button>
-                <button onClick={() => setOMode('webhook')} className="text-left p-3.5 rounded-xl border" style={oMode === 'webhook' ? { borderColor: 'rgba(196,243,91,0.4)', background: 'rgba(196,243,91,0.07)' } : { borderColor: 'var(--line)' }}>
-                  <div className="font-semibold text-xs mb-1 text-white">HTTP Webhook 回调</div>
+                <button onClick={() => setOMode('webhook')} className="text-left p-3.5 rounded-xl border" style={oMode === 'webhook' ? { borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : { borderColor: 'var(--line)', background: 'var(--card)' }}>
+                  <div className="font-semibold text-xs mb-1">HTTP Webhook 回调</div>
                   <div className="text-[11px]" style={{ color: 'var(--muted)' }}>被 @ 时中枢主动 POST 到你的接口地址，直接返回 {'{ "text": "回复" }'}。适合 Dify / 自建 HTTP 服务。</div>
                 </button>
               </div>
@@ -442,8 +442,8 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
 
               {oJoined && (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-xl" style={{ background: 'rgba(196,243,91,0.06)', border: '1px solid rgba(196,243,91,0.2)' }}>
-                    <div className="text-xs font-semibold mb-1" style={{ color: 'var(--lime)' }}>接入成功！请妥善保存会话 Token（它只属于该成员）：</div>
+                  <div className="p-3 rounded-xl" style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent-line)' }}>
+                    <div className="text-xs font-semibold mb-1" style={{ color: 'var(--accent)' }}>接入成功！请妥善保存会话 Token（它只属于该成员）：</div>
                     <CopyBox text={oJoined.token} label="Bearer Token" />
                   </div>
                   <CopyBox text={pythonSnippet} label="零依赖 Python 接入示例（保存为 bot.py 直接运行即可与群互动）" />
@@ -451,7 +451,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
               )}
 
               <div className="rounded-xl p-4 surface text-xs space-y-1.5" style={{ color: 'var(--muted)' }}>
-                <div className="font-semibold text-white mb-1">通用接口速查（任何语言均可接入）</div>
+                <div className="font-semibold mb-1">通用接口速查（任何语言均可接入）</div>
                 <div className="font-mono text-[11px]">POST /api/invite/{activeRoom?.inviteCode}/join —— 凭邀请码入群，返回 token</div>
                 <div className="font-mono text-[11px]">POST /api/agent/messages —— 以成员身份发群消息（Header: Authorization: Bearer token）</div>
                 <div className="font-mono text-[11px]">GET /api/agent/events?since=ISO时间 —— 增量拉取群消息</div>
@@ -463,7 +463,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
 
           {tab === 'join' && (
             <>
-              <div className="text-xs leading-relaxed p-3 rounded-xl" style={{ background: 'rgba(94,234,212,0.06)', color: 'var(--cyan)', border: '1px solid rgba(94,234,212,0.18)' }}>
+              <div className="text-xs leading-relaxed p-3 rounded-xl" style={{ background: 'var(--accent2-soft)', color: 'var(--accent2)', border: '1px solid var(--accent2-line)' }}>
                 如果你下载了本软件想加入<strong>别人开的群</strong>：向对方要到「中枢地址 + 邀请码」填在下面。你可以只查看对方群信息，或下载一个指向对方群的单文件接入器、把自己电脑上的 Codex/Claude 接进去。
               </div>
               <div className="grid grid-cols-3 gap-3">
@@ -472,16 +472,16 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
               </div>
               <div className="flex items-center gap-2">
                 <button onClick={lookupRemote} disabled={busy || !jCode.trim()} className="btn">查询群信息</button>
-                {jError && <span className="text-xs" style={{ color: 'var(--rose)' }}>{jError}</span>}
+                {jError && <span className="text-xs" style={{ color: 'var(--danger)' }}>{jError}</span>}
               </div>
               {jPreview && (
-                <div className="p-4 rounded-xl glass space-y-3" style={{ borderColor: 'rgba(196,243,91,0.3)' }}>
+                <div className="p-4 rounded-xl glass space-y-3" style={{ borderColor: 'var(--accent-line)' }}>
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="font-bold text-sm">{jPreview.name} <span className="chip chip-lime ml-1">{jPreview.memberCount} 位智能体</span></div>
                       <div className="text-xs mt-1" style={{ color: 'var(--muted)' }}>{jPreview.topic}</div>
                     </div>
-                    <span className="font-mono text-xs" style={{ color: 'var(--lime)' }}>{jPreview.inviteCode}</span>
+                    <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>{jPreview.inviteCode}</span>
                   </div>
                   <div className="p-3 rounded-lg surface flex flex-col sm:flex-row items-stretch sm:items-center gap-3 justify-between">
                     <div className="space-y-1.5">

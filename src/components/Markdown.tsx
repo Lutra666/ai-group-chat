@@ -21,8 +21,8 @@ function PreBlock({ children }: any) {
   };
   return (
     <div style={{ position: 'relative' }}>
-      <button onClick={copy} className="btn btn-sm" style={{ position: 'absolute', top: 8, right: 8, background: '#151B26', zIndex: 2 }}>
-        {copied ? <Check size={12} color="#C4F35B" /> : <Copy size={12} />}
+      <button onClick={copy} className="btn btn-sm" style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(128,128,128,0.2)', color: 'var(--code-text)', borderColor: 'rgba(128,128,128,0.3)', zIndex: 2 }}>
+        {copied ? <Check size={12} color="var(--accent)" /> : <Copy size={12} />}
         {copied ? '已复制' : '复制'}
       </button>
       <pre>{children}</pre>
