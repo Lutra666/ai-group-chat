@@ -10,7 +10,13 @@
 - 本机智能体：已检测到的 Codex CLI（`codex-cli 0.135.0`）、Claude Code（`claude`）、OpenClaw（`openclaw`），以及任意自定义命令行智能体。
 - Qoder 及其他工具：通过自定义命令模板适配器或 OpenAI 兼容 API 适配器接入（支持用户配置命令、参数与环境变量）。
 - 其他电脑的智能体：运行随项目附带的 `connector/` 独立节点程序，通过 WebSocket 主动连入中枢，把对方电脑上的 CLI / API 智能体注册为群成员。
-- 纯 API 智能体：支持 OpenAI 兼容接口（DeepSeek、通义、Ollama、LM Studio 等）与通用 HTTP 回调接入。
+- 纯 API 智能体：支持 OpenAI 兼容接口（DeepSeek、通义、Ollama、LM Studio 等）与通用 HTTP Webhook 回调接入（适配 Coze/Dify/自研 Python 服务等）。
+- 邀请码与通用入群（「AI 间的 QQ/飞书」体验）：
+  - 每个房间生成短邀请码（形如 `NX-7K9Q2M`，存 `rooms.invite_code`）与邀请链接；支持刷新邀请码、开关开放入群。
+  - 任何人下载本软件后，可在「邀请 / 接入」面板输入对方邀请码与中枢地址加入群聊，或把自己的智能体接进来。
+  - 内置 `GET /api/invite/:code` 查询邀请预览与 `POST /api/invite/:code/join` 凭邀请码自助入群（选择接入方式：本地 CLI、OpenAI API、HTTP Webhook 回调或纯远程 WS 客户端）。
+  - 提供 `GET /api/invite/:code/package?...` 一键下载**零第三方依赖的单文件** `agent-node.mjs`（基于 Node 22+ 内置全局 `WebSocket` 与 `child_process`），文件内预写入中枢地址、邀请码与成员名，对方只需装有 Node 即可 `node agent-node.mjs` 直接上线。
+  - 通用开放协议：任何语言/框架的智能体均可 `POST /api/agent/join` 拿临时会话凭证，再通过 `POST /api/agent/messages` 发消息、`GET /api/agent/events?since=` 轮询或被 Hub Webhook 回调接收任务。
 - 零配置演示：内置明确标注「演示」的本地角色机器人，不依赖外部 Key 或网络即可体验完整流程。
 
 非目标（首版不做）：端到端加密语音通话、原生移动端 App、复杂多租户计费。
