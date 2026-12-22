@@ -2,184 +2,282 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
-  <title>NEXUS 群聊 · 连接电脑</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>NEXUS 群聊 · 配对中心</title>
   <style>
     :root {
-      --bg: #F3F1EC;
+      --bg: #EEFAF8;
       --card: #FFFFFF;
-      --coral: #FF5A36;
-      --coral-dark: #E84624;
-      --text: #1F2329;
-      --muted: #6B7280;
-      --line: #ECE9E2;
-      --warm: #FAF9F6;
+      --panel: #E3F5F2;
+      --text: #28314E;
+      --muted: #5C6A88;
+      --line: #D6EEEA;
+      --primary: #4E77E0;
+      --primary-soft: #E1E9FB;
+      --on-primary: #FFFFFF;
+      --success: #148A5C;
+      --success-bg: #DEF3EA;
+      --warning: #A86B00;
+      --danger: #D6304A;
+      --grey-dot: #A0AEC0;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0; padding: 0; background: var(--bg); color: var(--text);
+      margin: 0; padding: 0; color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-      min-height: 100%;
+      min-height: 100%; background: var(--bg);
     }
-    .page { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; }
-    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+    body {
+      background:
+        radial-gradient(360px 220px at 85% -4%, rgba(78, 119, 224, 0.08), transparent 70%),
+        radial-gradient(300px 220px at 0% 12%, rgba(46, 196, 176, 0.09), transparent 70%),
+        var(--bg);
+    }
+    .page {
+      max-width: 480px; margin: 0 auto;
+      padding: 20px 18px calc(32px + env(safe-area-inset-bottom, 0px));
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
     .logo {
-      width: 50px; height: 50px; border-radius: 15px; background: var(--coral); color: #fff;
-      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px;
-      letter-spacing: 0.5px; box-shadow: 0 6px 18px rgba(255, 90, 54, 0.25); flex-shrink: 0;
+      width: 46px; height: 46px; border-radius: 13px; background: var(--primary); color: #fff;
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 24px;
+      box-shadow: 0 6px 16px rgba(78, 119, 224, 0.24); flex-shrink: 0;
     }
-    .brand-title { font-size: 24px; font-weight: 800; letter-spacing: 0.5px; line-height: 1.2; }
-    .brand-sub { font-size: 15px; color: var(--text); font-weight: 600; margin-top: 4px; }
-    .wifi-tip {
-      margin: 12px 0 18px; padding: 10px 12px; background: #FFF4EF; color: #9A3B22;
-      border: 1px solid #FFD8CC; border-radius: 10px; font-size: 13px; line-height: 1.5;
+    .brand-title { font-size: 22px; font-weight: 800; color: #28314E; line-height: 1.2; letter-spacing: 0.3px; }
+    .brand-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .wifi-pill {
+      display: inline-flex; align-items: center; gap: 6px; margin: 14px 0 16px;
+      padding: 7px 12px; border-radius: 999px; background: var(--panel);
+      color: #2C6E68; font-size: 12px; font-weight: 600; line-height: 1.3;
+      border: 1px solid #CDECE6;
     }
+    .wifi-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+
     .card {
-      background: var(--card); border-radius: 16px; padding: 18px; margin-bottom: 16px;
-      box-shadow: 0 4px 16px rgba(31, 35, 41, 0.05); border: 1px solid var(--line);
+      background: var(--card); border-radius: 18px; padding: 16px; margin-bottom: 14px;
+      box-shadow: 0 8px 24px rgba(40, 49, 78, 0.05); border: 1px solid #E0F2EE;
     }
-    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .card-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-    .step-dot {
-      width: 22px; height: 22px; border-radius: 50%; background: #FFF0EB; color: var(--coral-dark);
-      font-size: 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .card-title { font-size: 15.5px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 7px; }
+    .title-icon {
+      width: 22px; height: 22px; border-radius: 7px; background: var(--primary-soft); color: var(--primary);
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
+    .link-btn {
+      appearance: none; border: none; background: var(--primary-soft); color: var(--primary);
+      font-family: inherit; font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 8px;
+      cursor: pointer; flex-shrink: 0; transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    .link-btn:active { transform: scale(0.96); opacity: 0.85; }
+
+    button { font-family: inherit; }
     .btn {
       appearance: none; border: none; cursor: pointer; font-family: inherit;
-      border-radius: 11px; font-size: 15px; font-weight: 600; padding: 13px 16px;
-      transition: opacity 0.15s ease, transform 0.1s ease;
+      border-radius: 12px; font-size: 14px; font-weight: 700;
+      transition: transform 0.1s ease, opacity 0.15s ease;
     }
     .btn:active { transform: scale(0.98); }
-    .btn-primary { background: var(--coral); color: #fff; width: 100%; box-shadow: 0 4px 12px rgba(255, 90, 54, 0.22); }
-    .btn-outline { background: #fff; color: var(--coral-dark); border: 1.5px solid var(--coral); }
-    .btn-sm { padding: 8px 14px; font-size: 13px; border-radius: 9px; }
-    .btn-link {
-      background: transparent; color: var(--coral-dark); font-size: 13px; font-weight: 600; padding: 6px 8px;
-    }
-    .btn-muted { background: #F3F1EC; color: #4B5563; width: 100%; margin-top: 10px; font-size: 14px; }
+    .btn-primary { background: var(--primary); color: var(--on-primary); box-shadow: 0 4px 12px rgba(78, 119, 224, 0.2); }
+    .btn-outline { background: #FFFFFF; color: var(--primary); border: 1.5px solid #BFD0F8; }
+    .btn-lg { width: 100%; height: 48px; font-size: 16px; border-radius: 14px; }
 
-    .search-status { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .host-list { display: flex; flex-direction: column; gap: 10px; }
+    .host-row {
+      display: flex; align-items: center; gap: 9px; padding: 12px 11px;
+      background: #F8FDFC; border: 1px solid var(--line); border-radius: 14px;
+      cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .host-row:active { background: #EFFAF7; border-color: #BDE6DF; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--grey-dot); }
+    .dot.online { background: var(--success); box-shadow: 0 0 0 3px rgba(20, 138, 92, 0.12); }
+    .dot.checking { background: #F59E0B; animation: pulse 1.1s ease-in-out infinite; }
+    .dot.offline { background: var(--grey-dot); }
+    @keyframes pulse { 50% { opacity: 0.4; } }
+    .host-meta { flex: 1; min-width: 0; }
+    .host-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .host-name {
+      font-size: 14px; font-weight: 700; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .host-url {
+      font-size: 12px; color: var(--muted); margin-top: 3px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .pill { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
+    .pill.online { background: var(--success-bg); color: var(--success); }
+    .pill.offline { background: #EEF1F5; color: #718096; }
+    .pill.checking { background: #FEF3C7; color: var(--warning); }
+    .btn-mini {
+      height: 32px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; flex-shrink: 0;
+    }
+    .btn-del {
+      width: 28px; height: 32px; border: none; background: transparent; color: #9AA7BE;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      border-radius: 8px; flex-shrink: 0; padding: 0;
+    }
+    .btn-del:active { background: #FDE8EC; color: var(--danger); }
+    .empty-box {
+      padding: 14px 12px; border-radius: 12px; background: #F5FCFA; color: var(--muted);
+      font-size: 12.5px; line-height: 1.6; text-align: center;
+    }
+
+    .search-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
     .spinner {
-      width: 16px; height: 16px; border: 2px solid #FFE0D6; border-top-color: var(--coral);
-      border-radius: 50%; animation: spin 0.9s linear infinite; flex-shrink: 0;
+      width: 15px; height: 15px; border: 2px solid #D6E4FC; border-top-color: var(--primary);
+      border-radius: 50%; animation: spin 0.85s linear infinite; flex-shrink: 0;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .server-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-    .server-item {
+    .found-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .found-item {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 12px 14px; background: var(--warm); border: 1px solid var(--line); border-radius: 12px;
+      padding: 11px 12px; background: #F2F6FE; border: 1px solid #C7D6FA; border-radius: 12px;
     }
-    .server-meta { flex: 1; min-width: 0; }
-    .server-label { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
-    .server-url { font-size: 14px; font-weight: 700; color: var(--text); word-break: break-all; }
-    .empty-hint {
-      margin-top: 12px; padding: 12px; background: #FAF8F3; border-radius: 10px;
-      color: #6B7280; font-size: 13px; line-height: 1.6;
-    }
+    .found-meta { flex: 1; min-width: 0; }
+    .found-name { font-size: 13.5px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .found-url { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    .scanner-box { margin-top: 4px; }
+    label.field-label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin: 0 0 6px 2px; }
+    input[type="url"], input[type="text"] {
+      width: 100%; height: 46px; padding: 0 13px; font-size: 14.5px;
+      border: 1.5px solid #D6EEEA; border-radius: 12px;
+      background: #F4FBFA; color: var(--text); outline: none; font-family: inherit;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    input:focus { border-color: var(--primary); background: #FFFFFF; }
+    input::placeholder { color: #93A5B8; }
+    .field + .field { margin-top: 10px; }
+    .manual-btn-wrap { margin-top: 13px; }
+    .error-text { color: var(--danger); font-size: 12.5px; margin-top: 9px; line-height: 1.5; min-height: 0; }
+
+    .scan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .scan-btn { height: 46px; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; }
+    .scan-btn svg { flex-shrink: 0; }
+    .scanner-box { margin-top: 12px; }
     .video-wrap {
-      position: relative; width: 100%; aspect-ratio: 3 / 4; max-height: 360px; background: #141414;
-      border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+      position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 320px;
+      background: #111827; border-radius: 14px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
     }
     video { width: 100%; height: 100%; object-fit: cover; }
     .reticle {
-      position: absolute; top: 50%; left: 50%; width: 210px; height: 210px;
-      transform: translate(-50%, -50%); pointer-events: none;
-      box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.32); border-radius: 14px;
+      position: absolute; top: 50%; left: 50%; width: 180px; height: 180px;
+      transform: translate(-50%, -50%); pointer-events: none; border-radius: 12px;
     }
-    .reticle::before, .reticle::after,
-    .corner-tl, .corner-tr, .corner-bl, .corner-br { content: ""; position: absolute; width: 28px; height: 28px; border: 3px solid var(--coral); }
-    .corner-tl { top: 0; left: 0; border-right: none; border-bottom: none; border-top-left-radius: 12px; }
-    .corner-tr { top: 0; right: 0; border-left: none; border-bottom: none; border-top-right-radius: 12px; }
-    .corner-bl { bottom: 0; left: 0; border-right: none; border-top: none; border-bottom-left-radius: 12px; }
-    .corner-br { bottom: 0; right: 0; border-left: none; border-top: none; border-bottom-right-radius: 12px; }
-    .scan-status { font-size: 13px; color: var(--muted); margin-top: 10px; line-height: 1.5; text-align: center; }
-
-    label.input-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 8px; font-weight: 600; }
-    input[type="url"], input[type="text"] {
-      width: 100%; padding: 13px 14px; font-size: 15px; border: 1.5px solid #E5E2DA; border-radius: 11px;
-      background: var(--warm); color: var(--text); outline: none; font-family: inherit;
-    }
-    input:focus { border-color: var(--coral); background: #fff; }
-    .manual-btn-wrap { margin-top: 12px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    .chip {
-      background: #FAF8F4; border: 1px solid #E6E2D8; color: #4B5563; border-radius: 999px;
-      padding: 6px 11px; font-size: 12px; cursor: pointer;
-    }
-    .hint-text { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
-    .error-text { color: #D9381E; font-size: 13px; margin-top: 10px; min-height: 0; line-height: 1.5; }
-    .footer { text-align: center; color: #9CA3AF; font-size: 11px; margin-top: 20px; }
+    .reticle span { position: absolute; width: 26px; height: 26px; border: 3px solid #6E97FF; }
+    .c-tl { top: 0; left: 0; border-right: none; border-bottom: none; border-top-left-radius: 10px; }
+    .c-tr { top: 0; right: 0; border-left: none; border-bottom: none; border-top-right-radius: 10px; }
+    .c-bl { bottom: 0; left: 0; border-right: none; border-top: none; border-bottom-left-radius: 10px; }
+    .c-br { bottom: 0; right: 0; border-left: none; border-top: none; border-bottom-right-radius: 10px; }
+    .scan-status { font-size: 12.5px; color: var(--muted); margin: 10px 0; text-align: center; line-height: 1.5; }
+    .qr-tip { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.55; min-height: 18px; }
+    .qr-tip.warn { color: var(--warning); }
+    .qr-tip.error { color: var(--danger); }
+    .footer { text-align: center; color: #8AA3A0; font-size: 11px; margin-top: 18px; }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <div class="page">
-    <div class="brand">
-      <div class="logo">N</div>
-      <div>
-        <div class="brand-title">NEXUS</div>
-        <div class="brand-sub">连接你的电脑群聊</div>
+    <header>
+      <div class="brand">
+        <div class="logo">N</div>
+        <div>
+          <div class="brand-title">NEXUS 群聊</div>
+          <div class="brand-sub">连接电脑主机，实时查看 AI 群聊</div>
+        </div>
       </div>
-    </div>
-    <div class="wifi-tip">请确保手机与电脑连接同一个 Wi-Fi / 局域网。连接后将直接进入电脑端完整实时群聊界面。</div>
+      <div class="wifi-pill"><span class="wifi-dot"></span>请确保手机与电脑在同一个 Wi-Fi / 局域网</div>
+    </header>
 
-    <section class="card" id="discoveryCard">
+    <section class="card">
       <div class="card-head">
-        <div class="card-title"><span class="step-dot">1</span>自动发现电脑</div>
-        <button class="btn btn-link" id="retryDiscoveryBtn" type="button">重新搜索</button>
+        <div class="card-title">
+          <span class="title-icon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          </span>已保存主机
+        </div>
+        <button class="link-btn" id="refreshHostsBtn" type="button">刷新状态</button>
+      </div>
+      <div class="host-list" id="savedHostsList"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="title-icon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+          </span>搜索到的电脑
+        </div>
+        <button class="link-btn" id="retryDiscoveryBtn" type="button">重新搜索</button>
       </div>
       <div class="search-status" id="discoveryStatus">
         <span class="spinner" id="discoverySpinner"></span>
-        <span id="discoveryText">正在搜索局域网内的 NEXUS 电脑…</span>
+        <span id="discoveryText">正在搜索局域网内的电脑…</span>
       </div>
-      <div class="server-list" id="serverList"></div>
-      <div class="empty-hint hidden" id="emptyDiscoveryHint">
-        未自动搜到（可能被 AP 隔离或防火墙拦截），可扫码或手动输入地址
-      </div>
-    </section>
-
-    <section class="card" id="scanCard">
-      <div class="card-head">
-        <div class="card-title"><span class="step-dot">2</span>扫码配对</div>
-      </div>
-      <button class="btn btn-outline" id="openScanBtn" type="button" style="width:100%;">扫码配对电脑上的二维码</button>
-      <div class="scanner-box hidden" id="scannerBox">
-        <div class="video-wrap">
-          <video id="previewVideo" autoplay playsinline muted></video>
-          <div class="reticle">
-            <span class="corner-tl"></span><span class="corner-tr"></span>
-            <span class="corner-bl"></span><span class="corner-br"></span>
-          </div>
-        </div>
-        <div class="scan-status" id="scanStatus">将电脑屏幕上的二维码放入框内，识别后自动连接</div>
-        <button class="btn btn-muted" id="closeScanBtn" type="button">关闭摄像头</button>
+      <div class="found-list" id="foundList"></div>
+      <div class="empty-box hidden" id="emptyDiscoveryHint" style="margin-top:10px;">
+        未搜到电脑（可能被路由 AP 隔离拦截），可用下方扫码或手动输入地址
       </div>
     </section>
 
     <section class="card">
       <div class="card-head">
-        <div class="card-title"><span class="step-dot">3</span>手动输入地址</div>
+        <div class="card-title">
+          <span class="title-icon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </span>手动连接与配对码
+        </div>
       </div>
-      <label class="input-label" for="manualUrl">电脑局域网地址（IP + 端口）</label>
-      <input id="manualUrl" type="url" inputmode="url" autocomplete="off" autocorrect="off" autocapitalize="off"
-             placeholder="http://192.168.1.100:8787">
-      <div class="chips">
-        <button type="button" class="chip" data-port="8787">8787 默认端口</button>
-        <button type="button" class="chip" data-port="8080">8080 端口</button>
-        <button type="button" class="chip" data-port="3000">3000 端口</button>
+      <div class="field">
+        <label class="field-label" for="manualUrl">电脑局域网地址</label>
+        <input id="manualUrl" type="url" inputmode="url" autocomplete="off" autocorrect="off" autocapitalize="off"
+               placeholder="电脑地址，如 192.168.1.5:8787">
+      </div>
+      <div class="field">
+        <label class="field-label" for="inviteCode">配对码 / 邀请码（选填）</label>
+        <input id="inviteCode" type="text" autocomplete="off" autocorrect="off" autocapitalize="off"
+               placeholder="访客邀请码，如 NX-XXXXXX（可不填）">
       </div>
       <div class="manual-btn-wrap">
-        <button class="btn btn-primary" id="connectBtn" type="button">连接电脑</button>
+        <button class="btn btn-primary btn-lg" id="connectBtn" type="button">连接电脑</button>
       </div>
       <div class="error-text" id="manualError"></div>
-      <div class="hint-text">
-        通常电脑地址是 http://电脑IP:8787，可在电脑终端启动日志里查看。<br>
-        输入 IP 或 IP:端口（不带 http://）也可以，会自动补全。
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="title-icon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
+          </span>扫码快速连接
+        </div>
+      </div>
+      <div class="scan-actions">
+        <button class="btn btn-primary scan-btn" id="cameraScanBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
+          相机扫码
+        </button>
+        <button class="btn btn-outline scan-btn" id="galleryScanBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          相册选二维码
+        </button>
+      </div>
+      <input type="file" id="galleryInput" accept="image/*" class="hidden">
+      <div class="qr-tip" id="qrTip">支持扫描电脑端二维码（含 /join/ 邀请链接），自动提取主机地址进入群聊。</div>
+      <div class="scanner-box hidden" id="scannerBox">
+        <div class="video-wrap">
+          <video id="previewVideo" autoplay playsinline muted></video>
+          <div class="reticle">
+            <span class="c-tl"></span><span class="c-tr"></span>
+            <span class="c-bl"></span><span class="c-br"></span>
+          </div>
+        </div>
+        <div class="scan-status" id="scanStatus">将电脑屏幕上的二维码放入框内，识别后自动连接</div>
+        <button class="btn btn-outline" id="closeScanBtn" type="button" style="width:100%;height:40px;">关闭扫码</button>
       </div>
     </section>
-    <div class="footer">NEXUS 群聊 · Android 原生伴侣 v1.0.0</div>
+
+    <div class="footer">NEXUS 群聊 · 青空配对中心</div>
   </div>
 
   <script>
@@ -187,24 +285,33 @@
       'use strict';
 
       var DEFAULT_URL = 'http://10.69.211.228:8787';
-      var manualInput = document.getElementById('manualUrl');
-      var manualError = document.getElementById('manualError');
-      var serverList = document.getElementById('serverList');
+      var STORAGE_KEY = 'nexus_saved_hosts_v1';
+
+      var savedHostsList = document.getElementById('savedHostsList');
+      var foundList = document.getElementById('foundList');
       var discoveryText = document.getElementById('discoveryText');
       var discoverySpinner = document.getElementById('discoverySpinner');
-      var emptyHint = document.getElementById('emptyDiscoveryHint');
-      var retryBtn = document.getElementById('retryDiscoveryBtn');
-
+      var emptyDiscoveryHint = document.getElementById('emptyDiscoveryHint');
+      var manualInput = document.getElementById('manualUrl');
+      var inviteInput = document.getElementById('inviteCode');
+      var manualError = document.getElementById('manualError');
+      var qrTip = document.getElementById('qrTip');
+      var galleryInput = document.getElementById('galleryInput');
       var scannerBox = document.getElementById('scannerBox');
-      var openScanBtn = document.getElementById('openScanBtn');
-      var closeScanBtn = document.getElementById('closeScanBtn');
       var video = document.getElementById('previewVideo');
       var scanStatus = document.getElementById('scanStatus');
+
+      var savedHosts = [];
+      var hostHealth = {};
+      var discoveredItems = [];
+      var healthGeneration = 0;
+      var connectCooldownUntil = 0;
 
       var currentStream = null;
       var scanTimer = null;
       var detector = null;
       var scanningBusy = false;
+      var galleryBusy = false;
 
       function hasBridge() {
         return typeof window.AndroidBridge !== 'undefined' && window.AndroidBridge !== null;
@@ -224,73 +331,268 @@
         return v;
       }
 
-      function startSearch() {
-        serverList.innerHTML = '';
-        emptyHint.classList.add('hidden');
-        discoverySpinner.classList.remove('hidden');
-        discoveryText.textContent = '正在搜索局域网内的 NEXUS 电脑…';
-        if (hasBridge() && typeof AndroidBridge.startDiscovery === 'function') {
-          try {
-            AndroidBridge.startDiscovery();
-          } catch (e) {
-            discoverySpinner.classList.add('hidden');
-            discoveryText.textContent = '搜索启动失败，可手动输入地址或扫码连接。';
-          }
-        } else {
-          discoverySpinner.classList.add('hidden');
-          discoveryText.textContent = '原生桥接尚未就绪，请手动输入地址。';
+      function hostLabel(url) {
+        try {
+          return new URL(url).host || url;
+        } catch (e) {
+          return url;
         }
       }
 
-      window.onNexusDiscovered = function (jsonStr) {
-        var list = [];
-        try {
-          list = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-        } catch (e) {
-          list = [];
+      function notify(msg, kind) {
+        qrTip.className = 'qr-tip' + (kind ? ' ' + kind : '');
+        qrTip.textContent = msg;
+        if (hasBridge() && typeof AndroidBridge.toast === 'function') {
+          try { AndroidBridge.toast(msg); } catch (e) {}
         }
-        if (!Array.isArray(list)) list = [];
+      }
 
-        discoverySpinner.classList.add('hidden');
-        serverList.innerHTML = '';
-        if (list.length === 0) {
-          discoveryText.textContent = '本轮搜索结束';
-          emptyHint.classList.remove('hidden');
+      function loadSavedHosts() {
+        var raw = null;
+        try { raw = window.localStorage.getItem(STORAGE_KEY); } catch (e) {}
+        var list = [];
+        if (raw !== null) {
+          try {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) list = parsed;
+          } catch (e) { list = []; }
+        } else {
+          var bridgeUrl = '';
+          if (hasBridge() && typeof AndroidBridge.getSavedUrl === 'function') {
+            try { bridgeUrl = AndroidBridge.getSavedUrl() || ''; } catch (e) { bridgeUrl = ''; }
+          }
+          var seed = [bridgeUrl, DEFAULT_URL];
+          for (var i = 0; i < seed.length; i++) {
+            var u = normalizeUrl(seed[i]);
+            if (u && !list.some(function (item) { return item.url === u; })) {
+              list.push({ url: u, name: hostLabel(u), lastConnectedAt: 0 });
+            }
+          }
+          persistHosts(list);
+          return list;
+        }
+        var cleaned = [];
+        list.forEach(function (item) {
+          if (!item || !item.url) return;
+          var u = normalizeUrl(item.url);
+          if (!u || cleaned.some(function (it) { return it.url === u; })) return;
+          cleaned.push({
+            url: u,
+            name: item.name || hostLabel(u),
+            lastConnectedAt: item.lastConnectedAt || 0
+          });
+        });
+        return cleaned;
+      }
+
+      function persistHosts(list) {
+        try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch (e) {}
+      }
+
+      function saveHost(url) {
+        var normalized = normalizeUrl(url);
+        if (!normalized) return;
+        var existing = null;
+        savedHosts = savedHosts.filter(function (item) {
+          if (item.url === normalized) { existing = item; return false; }
+          return true;
+        });
+        savedHosts.unshift({
+          url: normalized,
+          name: (existing && existing.name) || hostLabel(normalized),
+          lastConnectedAt: Date.now()
+        });
+        persistHosts(savedHosts);
+      }
+
+      function removeSavedHost(url) {
+        savedHosts = savedHosts.filter(function (item) { return item.url !== url; });
+        persistHosts(savedHosts);
+        renderSavedHosts();
+      }
+
+      function healthBadge(status) {
+        if (status === 'online') return '<span class="pill online">在线</span>';
+        if (status === 'offline') return '<span class="pill offline">离线</span>';
+        return '<span class="pill checking">检测中</span>';
+      }
+
+      function renderSavedHosts() {
+        if (!savedHosts.length) {
+          savedHostsList.innerHTML = '<div class="empty-box">暂无已保存主机，可在下方搜索、扫码或手动添加</div>';
           return;
         }
-        discoveryText.textContent = '找到 ' + list.length + ' 台 NEXUS 电脑，点击即可连接：';
-        emptyHint.classList.add('hidden');
-        list.forEach(function (url) {
-          if (!url) return;
+        savedHostsList.innerHTML = '';
+        savedHosts.forEach(function (item) {
+          var status = hostHealth[item.url] || 'checking';
           var row = document.createElement('div');
-          row.className = 'server-item';
+          row.className = 'host-row';
+          row.setAttribute('data-url', item.url);
           row.innerHTML =
-            '<div class="server-meta">' +
-              '<div class="server-label">电脑地址</div>' +
-              '<div class="server-url">' + escapeHtml(url) + '</div>' +
+            '<span class="dot ' + status + '"></span>' +
+            '<div class="host-meta">' +
+              '<div class="host-name-line">' +
+                '<span class="host-name">' + escapeHtml(item.name || hostLabel(item.url)) + '</span>' +
+                healthBadge(status) +
+              '</div>' +
+              '<div class="host-url">' + escapeHtml(item.url) + '</div>' +
             '</div>' +
-            '<button type="button" class="btn btn-primary btn-sm" style="width:auto;">连接</button>';
-          row.querySelector('button').addEventListener('click', function () {
-            window.connectTo(url);
+            '<button type="button" class="btn btn-primary btn-mini">连接</button>' +
+            '<button type="button" class="btn-del" aria-label="删除主机" title="删除">' +
+              '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>' +
+            '</button>';
+          row.addEventListener('click', function (ev) {
+            if (ev.target && ev.target.closest && ev.target.closest('.btn-del')) return;
+            connectTo(item.url);
           });
-          serverList.appendChild(row);
+          row.querySelector('.btn-del').addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            removeSavedHost(item.url);
+          });
+          savedHostsList.appendChild(row);
         });
-      };
+      }
 
-      window.connectTo = function (url) {
+      function renderFoundHosts() {
+        foundList.innerHTML = '';
+        discoveredItems.forEach(function (entry) {
+          var status = hostHealth[entry.url] || 'checking';
+          var row = document.createElement('div');
+          row.className = 'found-item';
+          row.innerHTML =
+            '<div class="found-meta">' +
+              '<div class="found-name">' + escapeHtml(entry.name || 'NEXUS 电脑') + ' · ' + (status === 'offline' ? '待确认' : (status === 'online' ? '在线' : '检测中')) + '</div>' +
+              '<div class="found-url">' + escapeHtml(entry.url) + '</div>' +
+            '</div>' +
+            '<button type="button" class="btn btn-primary btn-mini">一键连接</button>';
+          row.querySelector('button').addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            connectTo(entry.url);
+          });
+          row.addEventListener('click', function () { connectTo(entry.url); });
+          foundList.appendChild(row);
+        });
+      }
+
+      function makeTimeoutSignal(ms) {
+        if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+          try { return { signal: AbortSignal.timeout(ms), cancel: function () {} }; } catch (e) {}
+        }
+        if (typeof AbortController !== 'undefined') {
+          var ctrl = new AbortController();
+          var timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms);
+          return { signal: ctrl.signal, cancel: function () { clearTimeout(timer); } };
+        }
+        return { signal: undefined, cancel: function () {} };
+      }
+
+      function probeHost(url) {
+        var info = makeTimeoutSignal(3000);
+        var opts = { method: 'GET', cache: 'no-store' };
+        if (info.signal) opts.signal = info.signal;
+        var timerPromise = new Promise(function (_, reject) {
+          setTimeout(function () { reject(new Error('timeout')); }, 3200);
+        });
+        return Promise.race([fetch(url + '/api/health', opts), timerPromise])
+          .then(function (res) { return !!(res && res.ok); })
+          .catch(function () { return false; })
+          .then(function (ok) {
+            info.cancel();
+            return { url: url, ok: ok };
+          });
+      }
+
+      function refreshAllHealth() {
+        var urls = [];
+        savedHosts.forEach(function (h) { if (urls.indexOf(h.url) === -1) urls.push(h.url); });
+        discoveredItems.forEach(function (h) { if (urls.indexOf(h.url) === -1) urls.push(h.url); });
+        urls.forEach(function (u) { hostHealth[u] = 'checking'; });
+        renderSavedHosts();
+        renderFoundHosts();
+        var gen = ++healthGeneration;
+        if (!urls.length) return;
+        Promise.all(urls.map(probeHost)).then(function (results) {
+          if (gen !== healthGeneration) return;
+          results.forEach(function (r) {
+            hostHealth[r.url] = r.ok ? 'online' : 'offline';
+          });
+          renderSavedHosts();
+          renderFoundHosts();
+        });
+      }
+
+      function connectTo(url, inviteCode) {
         manualError.textContent = '';
+        var now = Date.now();
+        if (now < connectCooldownUntil) return;
         var normalized = normalizeUrl(url);
         if (!normalized) {
           manualError.textContent = '请输入电脑地址后再连接。';
           return;
         }
+        connectCooldownUntil = now + 1200;
         manualInput.value = normalized;
-        if (hasBridge() && typeof AndroidBridge.connect === 'function') {
-          AndroidBridge.connect(normalized);
+        saveHost(normalized);
+        renderSavedHosts();
+        if (hasBridge()) {
+          try {
+            var code = String(inviteCode || '').trim();
+            if (code && typeof AndroidBridge.openGuestPage === 'function') {
+              AndroidBridge.openGuestPage(normalized, code);
+            } else if (typeof AndroidBridge.connect === 'function') {
+              AndroidBridge.connect(normalized);
+            } else {
+              manualError.textContent = '原生桥接未就绪，无法发起连接。';
+            }
+          } catch (e) {
+            manualError.textContent = '发起连接失败，请稍后重试。';
+          }
         } else {
           manualError.textContent = '原生桥接未就绪，无法发起连接。';
         }
-      };
+      }
+      window.connectTo = connectTo;
+
+      function connectScannedOrigin(origin) {
+        var now = Date.now();
+        if (now < connectCooldownUntil) return;
+        connectCooldownUntil = now + 1200;
+        saveHost(origin);
+        try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+        if (hasBridge() && typeof AndroidBridge.connect === 'function') {
+          AndroidBridge.connect(origin);
+        } else {
+          connectTo(origin);
+        }
+      }
+
+      function extractServerOrigin(rawText) {
+        var text = String(rawText || '').trim();
+        if (!text) return null;
+        try {
+          if (/^https?:\/\//i.test(text)) {
+            return new URL(text).origin;
+          }
+          var embedded = text.match(/https?:\/\/[^\s"'<>]+/i);
+          if (embedded) {
+            return new URL(embedded[0]).origin;
+          }
+          if (/^[\w.-]+(:\d+)?(\/.*)?$/.test(text)) {
+            return new URL('http://' + text).origin;
+          }
+        } catch (e) {
+          return null;
+        }
+        return null;
+      }
+
+      function createQrDetector() {
+        if (!('BarcodeDetector' in window)) return null;
+        try { return new window.BarcodeDetector({ formats: ['qr_code'] }); }
+        catch (e) {
+          try { return new window.BarcodeDetector(); } catch (e2) { return null; }
+        }
+      }
 
       function stopScanner() {
         if (scanTimer) {
@@ -301,44 +603,24 @@
           currentStream.getTracks().forEach(function (t) { t.stop(); });
           currentStream = null;
         }
-        if (video) {
-          video.srcObject = null;
-        }
+        if (video) video.srcObject = null;
         scannerBox.classList.add('hidden');
-        openScanBtn.classList.remove('hidden');
-      }
-
-      function extractServerOrigin(rawText) {
-        var text = String(rawText || '').trim();
-        if (!text) return null;
-        try {
-          if (/^https?:\/\//i.test(text)) {
-            return new URL(text).origin;
-          }
-          if (/^[\w.-]+(:\d+)?(\/.*)?$/.test(text)) {
-            return new URL('http://' + text).origin;
-          }
-          var embedded = text.match(/https?:\/\/[^\s"'<>]+/i);
-          if (embedded) {
-            return new URL(embedded[0]).origin;
-          }
-        } catch (e) {
-          return null;
-        }
-        return null;
       }
 
       window.openScanner = function () {
         if (currentStream) {
+          scannerBox.classList.remove('hidden');
+          scannerBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           return;
         }
+        stopScanner();
         manualError.textContent = '';
-        openScanBtn.classList.add('hidden');
         scannerBox.classList.remove('hidden');
         scanStatus.textContent = '正在打开摄像头…';
+        scannerBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          scanStatus.textContent = '当前环境不支持摄像头预览，请使用下方手动输入电脑 IP。';
+          scanStatus.textContent = '当前环境不支持摄像头预览，请改用「相册选二维码」或手动输入地址。';
           return;
         }
 
@@ -351,20 +633,9 @@
           return video.play().catch(function () {});
         }).then(function () {
           if (!currentStream) return;
-          detector = null;
-          if ('BarcodeDetector' in window) {
-            try {
-              detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-            } catch (e) {
-              try {
-                detector = new window.BarcodeDetector();
-              } catch (e2) {
-                detector = null;
-              }
-            }
-          }
+          detector = createQrDetector();
           if (!detector) {
-            scanStatus.textContent = '当前设备不支持网页扫码解码，请手动输入电脑 IP';
+            scanStatus.textContent = '当前设备不支持网页扫码解码，请改用「相册选二维码」或手动输入。';
             return;
           }
           scanStatus.textContent = '将电脑屏幕上的二维码放入框内，识别后自动连接';
@@ -378,42 +649,141 @@
               for (var i = 0; i < codes.length; i++) {
                 var origin = extractServerOrigin(codes[i].rawValue);
                 if (origin) {
-                  var streamToStop = currentStream;
                   stopScanner();
-                  streamToStop.getTracks().forEach(function (t) { t.stop(); });
-                  if (hasBridge() && typeof AndroidBridge.connect === 'function') {
-                    AndroidBridge.connect(origin);
-                  }
+                  connectScannedOrigin(origin);
                   return;
                 }
               }
             }).catch(function () {
               scanningBusy = false;
             });
-          }, 200);
+          }, 220);
         }).catch(function (err) {
           stopScanner();
-          var msg = '无法打开摄像头（可能未授予相机权限），请手动输入电脑 IP。';
-          if (hasBridge() && err && err.name === 'NotAllowedError') {
-            msg = '相机权限被拒绝。您可以在系统设置中允许 NEXUS 使用相机，或手动输入电脑 IP。';
+          var msg = '无法打开摄像头（请检查相机权限），可改用相册选码或手动输入。';
+          if (err && err.name === 'NotAllowedError') {
+            msg = '相机权限被拒绝，可在系统设置中允许 NEXUS 使用相机，或改用相册选码。';
           }
-          manualError.textContent = msg;
+          notify(msg, 'error');
         });
       };
 
-      retryBtn.addEventListener('click', startSearch);
-      openScanBtn.addEventListener('click', function () { window.openScanner(); });
-      closeScanBtn.addEventListener('click', stopScanner);
+      function handleGalleryFile(file) {
+        if (!file || galleryBusy) return;
+        if (!('BarcodeDetector' in window) || typeof createImageBitmap !== 'function') {
+          notify('当前设备不支持本地图片解码，请改用手动输入或相机扫码。', 'warn');
+          return;
+        }
+        galleryBusy = true;
+        var bd = createQrDetector();
+        if (!bd) {
+          galleryBusy = false;
+          notify('当前设备不支持二维码解码，请改用手动输入或相机扫码。', 'warn');
+          return;
+        }
+        qrTip.className = 'qr-tip';
+        qrTip.textContent = '正在识别所选图片中的二维码…';
+        var bitmap = null;
+        createImageBitmap(file).then(function (bmp) {
+          bitmap = bmp;
+          return bd.detect(bmp);
+        }).then(function (codes) {
+          if (bitmap && bitmap.close) { try { bitmap.close(); } catch (e) {} }
+          galleryBusy = false;
+          var origin = null;
+          for (var i = 0; codes && i < codes.length; i++) {
+            origin = extractServerOrigin(codes[i].rawValue);
+            if (origin) break;
+          }
+          if (origin) {
+            notify('已识别二维码，正在连接…');
+            connectScannedOrigin(origin);
+          } else {
+            notify('未在该图片中识别到有效的主机二维码，请换一张或手动输入地址。', 'warn');
+          }
+        }).catch(function () {
+          if (bitmap && bitmap.close) { try { bitmap.close(); } catch (e) {} }
+          galleryBusy = false;
+          notify('图片读取或识别失败，请换一张二维码图片重试。', 'error');
+        });
+      }
+
+      function startSearch() {
+        discoveredItems = [];
+        foundList.innerHTML = '';
+        emptyDiscoveryHint.classList.add('hidden');
+        discoverySpinner.classList.remove('hidden');
+        discoveryText.textContent = '正在搜索局域网内的电脑…';
+        if (hasBridge() && typeof AndroidBridge.startDiscovery === 'function') {
+          try {
+            AndroidBridge.startDiscovery();
+          } catch (e) {
+            discoverySpinner.classList.add('hidden');
+            discoveryText.textContent = '搜索启动失败，可扫码或手动输入地址连接。';
+          }
+        } else {
+          discoverySpinner.classList.add('hidden');
+          discoveryText.textContent = '当前为预览环境，请扫码或手动输入电脑地址。';
+        }
+      }
+
+      window.onNexusDiscovered = function (jsonStr) {
+        var list = [];
+        try {
+          list = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        } catch (e) {
+          list = [];
+        }
+        if (!Array.isArray(list)) list = [];
+
+        discoverySpinner.classList.add('hidden');
+        var addedUrls = [];
+        list.forEach(function (entry) {
+          var rawUrl = (entry && typeof entry === 'object') ? (entry.httpUrl || entry.url || '') : entry;
+          var name = (entry && typeof entry === 'object') ? (entry.name || entry.roomName || entry.title || '') : '';
+          var u = normalizeUrl(rawUrl);
+          if (!u || addedUrls.indexOf(u) !== -1) return;
+          addedUrls.push(u);
+          if (!discoveredItems.some(function (it) { return it.url === u; })) {
+            discoveredItems.push({ url: u, name: name || hostLabel(u) });
+          }
+        });
+        renderFoundHosts();
+        if (!discoveredItems.length) {
+          discoveryText.textContent = '本轮局域网搜索结束';
+          emptyDiscoveryHint.classList.remove('hidden');
+        } else {
+          discoveryText.textContent = '找到 ' + discoveredItems.length + ' 台电脑，点击卡片即可一键连接';
+          emptyDiscoveryHint.classList.add('hidden');
+        }
+        refreshAllHealth();
+      };
+
+      document.getElementById('refreshHostsBtn').addEventListener('click', function () {
+        refreshAllHealth();
+      });
+      document.getElementById('retryDiscoveryBtn').addEventListener('click', startSearch);
+      document.getElementById('cameraScanBtn').addEventListener('click', function () {
+        window.openScanner();
+      });
+      document.getElementById('closeScanBtn').addEventListener('click', stopScanner);
+      document.getElementById('galleryScanBtn').addEventListener('click', function () {
+        galleryInput.value = '';
+        galleryInput.click();
+      });
+      galleryInput.addEventListener('change', function () {
+        var file = galleryInput.files && galleryInput.files[0];
+        handleGalleryFile(file);
+      });
 
       document.getElementById('connectBtn').addEventListener('click', function () {
         var value = manualInput.value.trim();
         if (!value) {
-          manualError.textContent = '地址不能为空，请输入电脑 IP 或完整地址（例如 http://192.168.1.5:8787）。';
+          manualError.textContent = '地址不能为空，请输入电脑 IP:端口 或完整地址。';
           return;
         }
-        window.connectTo(value);
+        connectTo(value, inviteInput.value);
       });
-
       manualInput.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter') {
           ev.preventDefault();
@@ -421,29 +791,12 @@
         }
       });
 
-      var initialSaved = DEFAULT_URL;
-      if (hasBridge() && typeof AndroidBridge.getSavedUrl === 'function') {
-        try {
-          var saved = AndroidBridge.getSavedUrl();
-          if (saved && String(saved).trim()) initialSaved = String(saved).trim();
-        } catch (e) {}
-      }
-      manualInput.value = initialSaved;
+      window.addEventListener('pagehide', stopScanner);
 
-      Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (chip) {
-        chip.addEventListener('click', function () {
-          var port = chip.getAttribute('data-port') || '8787';
-          var current = normalizeUrl(manualInput.value) || DEFAULT_URL;
-          try {
-            var u = new URL(current);
-            manualInput.value = u.protocol + '//' + u.hostname + ':' + port;
-          } catch (e) {
-            manualInput.value = 'http://10.69.211.228:' + port;
-          }
-          manualError.textContent = '';
-        });
-      });
-
+      savedHosts = loadSavedHosts();
+      manualInput.value = savedHosts.length ? savedHosts[0].url : DEFAULT_URL;
+      renderSavedHosts();
+      refreshAllHealth();
       startSearch();
       if (window.location.hash === '#scan') {
         setTimeout(function () { window.openScanner(); }, 350);

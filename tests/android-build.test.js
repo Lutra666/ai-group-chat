@@ -94,7 +94,7 @@ describe('Android Manifest 与源码静态契约', () => {
     expect(html).toContain('getUserMedia');
     expect(html).toContain('AndroidBridge.connect(origin)');
     expect(html).toContain('AndroidBridge.getSavedUrl()');
-    expect(html).toContain('#FF5A36');
+    expect(html).toContain('#4E77E0');
   });
 });
 

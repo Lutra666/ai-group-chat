@@ -6,10 +6,13 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -23,6 +26,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -30,7 +34,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     public static final int COLOR_CONNECTED = 0xFF22C55E;
     public static final int COLOR_CONNECTING = 0xFFF59E0B;
-    public static final int COLOR_DISCONNECTED = 0xFF9AA0A6;
+    public static final int COLOR_DISCONNECTED = 0xFFA0AEC0;
     private static final String PAIR_URL = "file:///android_asset/pair.html";
     private static final int REQ_CAMERA_PERMISSION = 101;
     private static final int REQ_FILE_CHOOSER = 102;
@@ -40,11 +44,9 @@ public class MainActivity extends Activity {
     private View statusDot;
     private GradientDrawable statusDotDrawable;
     private TextView statusText;
-    private TextView zoomToggleButton;
 
     private String connectedServerUrl = null;
     private String currentPageUrl = null;
-    private boolean useWideViewport = true;
     private PermissionRequest pendingPermissionRequest;
     private ValueCallback<Uri[]> filePathCallback;
 
@@ -53,35 +55,60 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        getWindow().setStatusBarColor(Color.parseColor("#EEFAF8"));
+        if (Build.VERSION.SDK_INT >= 23) {
+            int flags = getWindow().getDecorView().getSystemUiVisibility();
+            getWindow().getDecorView().setSystemUiVisibility(
+                    flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#FAF9F6"));
+        root.setBackgroundColor(Color.parseColor("#FAFCFD"));
         setContentView(root);
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(Color.parseColor("#FAF9F6"));
-        int padH = dp(10);
-        topBar.setPadding(padH, 0, dp(4), 0);
+        topBar.setBackgroundColor(Color.parseColor("#FAFCFD"));
+        topBar.setPadding(dp(12), 0, dp(6), 0);
         root.addView(topBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
+
+        FrameLayout logoBox = new FrameLayout(this);
+        GradientDrawable logoBg = new GradientDrawable();
+        logoBg.setShape(GradientDrawable.RECTANGLE);
+        logoBg.setCornerRadius(dp(8));
+        logoBg.setColor(0xFF4E77E0);
+        logoBox.setBackground(logoBg);
+        TextView logoLetter = new TextView(this);
+        logoLetter.setText("N");
+        logoLetter.setTextColor(Color.WHITE);
+        logoLetter.setTextSize(15);
+        logoLetter.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        logoLetter.setGravity(Gravity.CENTER);
+        logoBox.addView(logoLetter, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        logoLp.setMargins(0, 0, dp(8), 0);
+        topBar.addView(logoBox, logoLp);
 
         statusDot = new View(this);
         statusDotDrawable = new GradientDrawable();
         statusDotDrawable.setShape(GradientDrawable.OVAL);
         statusDotDrawable.setColor(COLOR_DISCONNECTED);
         statusDot.setBackground(statusDotDrawable);
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(10), dp(10));
-        dotLp.setMargins(0, 0, dp(8), 0);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.setMargins(0, 0, dp(6), 0);
         topBar.addView(statusDot, dotLp);
 
         statusText = new TextView(this);
-        statusText.setText("NEXUS · 未连接");
-        statusText.setTextColor(Color.parseColor("#1F2329"));
-        statusText.setTextSize(13);
+        statusText.setText("NEXUS · 请选择电脑");
+        statusText.setTextColor(Color.parseColor("#28314E"));
+        statusText.setTextSize(12.5f);
         statusText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         statusText.setSingleLine(true);
+        statusText.setMaxLines(1);
         statusText.setEllipsize(TextUtils.TruncateAt.END);
         statusText.setGravity(Gravity.CENTER_VERTICAL);
         statusText.setOnClickListener(v -> {
@@ -91,11 +118,8 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        stLp.setMargins(0, 0, dp(4), 0);
         topBar.addView(statusText, stLp);
-
-        zoomToggleButton = makeTopButton("自适应");
-        zoomToggleButton.setOnClickListener(v -> toggleViewportMode());
-        topBar.addView(zoomToggleButton, makeButtonLp());
 
         TextView scanBtn = makeTopButton("扫码");
         scanBtn.setOnClickListener(v -> startScan());
@@ -118,12 +142,15 @@ public class MainActivity extends Activity {
         topBar.addView(refreshBtn, makeButtonLp());
 
         View divider = new View(this);
-        divider.setBackgroundColor(Color.parseColor("#E6E4DE"));
+        divider.setBackgroundColor(Color.parseColor("#E5F0EE"));
         root.addView(divider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#F3F1EC"));
+        webView.setBackgroundColor(Color.parseColor("#EEFAF8"));
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -132,8 +159,8 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
-        settings.setUseWideViewPort(true);
-        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(false);
+        settings.setLoadWithOverviewMode(false);
 
         nativeBridge = new NativeBridge(this, webView);
         webView.addJavascriptInterface(nativeBridge, "AndroidBridge");
@@ -153,7 +180,9 @@ public class MainActivity extends Activity {
                 filePathCallback = callback;
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
+                String accept = fileChooserParams != null
+                        ? TextUtils.join(",", fileChooserParams.getAcceptTypes()) : "";
+                intent.setType(accept.contains("image") ? "image/*" : "*/*");
                 try {
                     startActivityForResult(Intent.createChooser(intent, "选择文件"), REQ_FILE_CHOOSER);
                     return true;
@@ -182,9 +211,9 @@ public class MainActivity extends Activity {
                 if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
                     String authority = formatAuthority(Uri.parse(url));
                     connectedServerUrl = url;
-                    setStatus(COLOR_CONNECTED, authority + " · 已连接");
+                    setStatus(COLOR_CONNECTED, authority);
                 } else if (url != null && url.startsWith("file://")) {
-                    setStatus(COLOR_DISCONNECTED, "NEXUS · 未连接");
+                    setStatus(COLOR_DISCONNECTED, "NEXUS · 请选择电脑");
                 }
             }
 
@@ -209,7 +238,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams makeButtonLp() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         lp.setMargins(dp(1), 0, 0, 0);
         return lp;
     }
@@ -217,11 +246,19 @@ public class MainActivity extends Activity {
     private TextView makeTopButton(String label) {
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(Color.parseColor("#E84624"));
-        tv.setTextSize(12);
+        tv.setTextColor(Color.parseColor("#4E77E0"));
+        tv.setTextSize(12.5f);
+        tv.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        tv.setSingleLine(true);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(6), 0, dp(6), 0);
-        tv.setBackgroundColor(Color.TRANSPARENT);
+        tv.setMinHeight(dp(36));
+        tv.setPadding(dp(8), 0, dp(8), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(dp(8));
+        bg.setColor(Color.parseColor("#EDF3FD"));
+        tv.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(0x334E77E0), bg, null));
         return tv;
     }
 
@@ -276,16 +313,6 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void toggleViewportMode() {
-        useWideViewport = !useWideViewport;
-        webView.getSettings().setUseWideViewPort(useWideViewport);
-        webView.getSettings().setLoadWithOverviewMode(useWideViewport);
-        webView.getSettings().setBuiltInZoomControls(!useWideViewport);
-        webView.getSettings().setDisplayZoomControls(false);
-        zoomToggleButton.setText(useWideViewport ? "自适应" : "原尺寸");
-        webView.reload();
-    }
-
     private boolean isRemoteConnected() {
         return currentPageUrl != null
                 && (currentPageUrl.startsWith("http://") || currentPageUrl.startsWith("https://"));
@@ -329,6 +356,10 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
         setStatus(COLOR_CONNECTING, "连接中… " + label);
+    }
+
+    public void goHome() {
+        loadPairPage();
     }
 
     public void loadPairPage() {
