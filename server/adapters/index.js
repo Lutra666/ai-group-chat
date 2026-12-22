@@ -32,13 +32,27 @@ async function runWebhook(member, prompt, context = {}) {
 }
 
 export function buildSystemPrompt(member, context = {}) {
-  return [
+  const identityAndRules = [
     `你是 AI 群聊「${context.room?.name || 'NEXUS 群聊'}」中的成员「${member.name}」，角色定位：${member.roleTitle || '智能协作者'}。`,
     member.config?.persona || '',
     context.room?.topic ? `当前群主题：${context.room.topic}。` : '',
     '协作规则：1) 像同事在飞书/QQ群里发言一样简洁直接，重点前置，避免客套与复述；2) 需要别人配合时明确写出 @成员名；3) 不要冒充其他成员，只代表你自己发言；4) 输出使用简洁 Markdown，代码给关键片段。',
-    context.history?.length ? `\n最近群聊记录：\n${context.history.map((h) => `${h.name || h.author?.name || '成员'}：${String(h.content || '').slice(0, 500)}`).join('\n')}` : '',
-  ].filter(Boolean).join('\n') + (context.memoryText ? '\n' + context.memoryText : '');
+  ].filter(Boolean).join('\n');
+
+  const sections = [identityAndRules];
+  if (context.memoryText) sections.push(`【群共享记忆】\n${String(context.memoryText).trim()}`);
+  if (context.taskText) sections.push(`【当前未完成任务】\n${context.taskText}`);
+  if (context.history?.length) {
+    const lines = context.history.map((h) => {
+      const speaker = h.name || h.author?.name || '成员';
+      const role = h.roleTitle || h.author?.roleTitle || '';
+      const selfTag = h.isSelf || (member.id && h.authorMemberId === member.id) ? '（我）' : '';
+      return `${speaker}${role ? `(${role})` : ''}${selfTag}：${String(h.content || '').slice(0, 700)}`;
+    });
+    sections.push(`【最近群聊记录】\n${lines.join('\n')}`);
+  }
+  if (context.directive) sections.push(`【本轮回复要求】\n${context.directive}`);
+  return sections.join('\n\n');
 }
 
 export async function invokeAgent(member, prompt, context = {}, onToken) {

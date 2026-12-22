@@ -63,10 +63,17 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     }
   }
 
-  function roomHistory(roomId, excludeId) {
-    return store.listMessages({ roomId, limit: 14 })
+  function roomHistory(roomId, excludeId, channelId) {
+    return store.listMessages({ roomId, limit: 100 })
       .filter((m) => m.id !== excludeId && !m.metadata?.streaming && m.kind !== 'task_event')
-      .map((m) => ({ name: m.author?.name || '成员', content: m.content }));
+      .filter((m) => !channelId || m.channelId === channelId)
+      .slice(-22)
+      .map((m) => ({
+        name: m.author?.name || '成员',
+        roleTitle: m.author?.roleTitle || '',
+        content: String(m.content || '').slice(0, 700),
+        authorMemberId: m.authorMemberId || null,
+      }));
   }
 
   function defaultGroupChannel(roomId) {
@@ -112,9 +119,28 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       flushStream();
     };
 
+    const statusLabels = { todo: '待办', doing: '进行中', review: '待验收', cancelled: '已取消' };
+    const taskText = store.listTasks(member.roomId)
+      .filter((t) => t.status !== 'done')
+      .slice(0, 8)
+      .map((t) => {
+        const assignee = t.assignee?.name
+          || (t.assigneeMemberId ? store.getMember(t.assigneeMemberId)?.name : '')
+          || '未指派';
+        return `- [${statusLabels[t.status] || t.status}] ${t.title}（负责人：${assignee}）`;
+      })
+      .join('\n')
+      .slice(0, 800);
+    let directive = typeof opts.directive === 'string' ? opts.directive : '';
+    if (!directive && opts.triggerType === 'mention' && opts.authorName) {
+      directive = `本轮你在回应 ${opts.authorName} 刚才的发言（见上下文末尾你的输入）。请直接针对他提出的具体问题/观点作答：先给出结论或判断，再给依据或步骤，禁止自我介绍、禁止复述他的问题原文、禁止客套寒暄。`;
+    }
+    const history = roomHistory(room.id, placeholder?.id, channelId)
+      .map((h) => ({ ...h, isSelf: h.authorMemberId === member.id }));
     const context = {
-      room, history: roomHistory(room.id, placeholder?.id), channelId, runId: run.id, signal: controller.signal,
+      room, history, channelId, runId: run.id, signal: controller.signal,
       memoryText: formatMemoryPrompt(getRoomMemory(store, member.roomId)),
+      taskText, directive,
     };
     const started = Date.now();
     let result;
@@ -192,6 +218,7 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
       runMember(m, prompt, {
         channelId: message.channelId, sourceMessageId: message.id,
         triggerType: 'mention', chainDepth: chainDepth + 1,
+        authorName: author?.name || '成员',
         replyToId: message.kind === 'reply' ? (message.replyToId || message.id) : (message.kind === 'post' ? message.id : null),
       }).catch((e) => logger.error?.(e));
     });

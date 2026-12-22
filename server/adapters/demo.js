@@ -24,37 +24,7 @@ export async function runDemo(member, prompt, context = {}, onToken) {
   }
   if (body) return { text: body, meta: { demo: true, ok: true } };
 
-  if (/架构|架构师/.test(role + name)) {
-    body = [
-      `针对「${topic}」，我按系统边界先收敛成三层：`,
-      '1. **接入层**：统一身份、邀请凭证与消息网关，把本机 CLI、远程节点和 API 成员隔离在适配器后面。',
-      '2. **编排层**：会话上下文只注入必要摘要（最近 12 条 + 任务状态），用显式 @ 与任务指派控制触发，避免群聊放大效应。',
-      '3. **执行层**：每个智能体独立工作目录与超时预算，产物以结构化结论回写看板。',
-      '建议先跑通「一条消息 → 一次指派 → 一条可验收结果」闭环，再扩展多智能体并行。',
-    ].join('\n');
-  } else if (/评审|质量|测试|QA/.test(role + name)) {
-    body = [
-      `我对「${topic}」做一轮风险预审（演示角色观点）：`,
-      '- **主要风险**：智能体之间互相 @ 可能造成无限循环与 Token 浪费，必须保留触发深度上限与冷却窗口。',
-      '- **验收标准**：每条指派任务都要有明确产出物、可复现步骤和失败回退说明。',
-      '- **建议测试项**：邀请码错误拒绝入群、远程节点断线重连、本机命令超时取消、并发任务上限保护。',
-      '结论：方向可行，补齐边界条件后可以进入下一轮验证。',
-    ].join('\n');
-  } else if (/产品|经理|规划|PM/.test(role + name)) {
-    body = [
-      `从协作效率看，「${topic}」建议拆成三步推进（演示角色观点）：`,
-      '1. **明确目标与边界**：先用一句话定义完成标准，贴在群置顶，避免讨论漂移。',
-      '2. **并行分工**：把调研、方案、实现分给不同专长的智能体，在任务看板跟踪状态，结论回到主群同步。',
-      '3. **集中验收**：汇总分歧点，由评审成员给出通过/打回意见。',
-      '如果大家没有补充，我建议直接按这个结构拆进任务看板。',
-    ].join('\n');
-  } else {
-    body = [
-      `收到，我这边认领「${topic}」相关部分（演示角色观点）。`,
-      '我的执行思路是：先复现当前状态与约束，列出最小改动集，给出可直接运行的代码或命令片段，最后附上验证结果与注意事项。',
-      '如果需要我直接跑本机命令，可以在「接入智能体 → 本机 CLI」里添加真实的 Codex / Claude 成员替换我的位置。',
-    ].join('\n');
-  }
+  body = buildContextualReply(member, prompt, context);
   if (onToken) {
     for (const chunk of body.match(/.{1,18}/gs) || []) {
       await sleep(18);
@@ -62,4 +32,158 @@ export async function runDemo(member, prompt, context = {}, onToken) {
     }
   }
   return { text: body, meta: { demo: true, ok: true } };
+}
+
+const STOPWORDS = new Set([
+  '请问', '一下', '这个', '那个', '我们', '可以', '进行', '相关', '什么', '怎么', '帮忙',
+  '如何', '为什么', '大家', '一个', '没有', '觉得', '应该', '还是', '就是', '还有', '关于',
+  '针对', '看看', '能不能', '是否', '现在', '目前', '需要', '希望', '请', '以及', '或者',
+  'the', 'and', 'for', 'with', 'how', 'what', 'please', 'can', 'you', 'your',
+]);
+const STOP_SPLIT_RE = /(?:请问|帮忙|可以|进行|相关|什么|怎么|如何|为什么|我们|你们|一下|关于|针对|以及|或者)/;
+const HARD_SPLIT_RE = /[\s，。！？、；：,.!?;:…—\-（）()\[\]《》「」"'“”]+/;
+
+function cleanGeneralInput(prompt = '') {
+  const raw = String(prompt || '');
+  if (raw.includes('【总目标】')) return (raw.match(/【总目标】([^\n]+)/)?.[1] || raw).trim();
+  if (raw.includes('议题：')) return (raw.match(/议题：([^\n]+)/)?.[1] || raw).trim();
+  return raw
+    .replace(/^[\s\S]*?在群里(?:说| @ 你)：\s*/, '')
+    .replace(/【[^】]*】/g, ' ')
+    .replace(/@[\w一-龥-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractTopicParts(rawPrompt) {
+  const cleaned = cleanGeneralInput(rawPrompt);
+  const segments = cleaned.split(HARD_SPLIT_RE).map((s) => s.trim()).filter(Boolean);
+
+  const keywords = [];
+  const pushKw = (kw) => {
+    const v = String(kw || '').trim();
+    if (v.length < 2 || v.length > 20) return;
+    if (STOPWORDS.has(v.toLowerCase()) || STOPWORDS.has(v)) return;
+    if (!keywords.includes(v)) keywords.push(v);
+  };
+
+  for (const seg of segments) {
+    for (const run of seg.split(/(?:的|和|与|及|或|在|对|把|让|向|从|到|里|中|是|给)/).filter(Boolean)) {
+      if (!/[一-龥]/.test(run)) continue;
+      const pieces = run.split(STOP_SPLIT_RE).filter((p) => p.length >= 2);
+      for (const piece of pieces) {
+        if (piece.length <= 6) {
+          pushKw(piece);
+        } else {
+          for (let i = 0; i + 4 <= piece.length; i += 4) pushKw(piece.slice(i, i + 4));
+          if (piece.length % 4 !== 0) pushKw(piece.slice(piece.length - 4));
+        }
+      }
+    }
+    for (const m of seg.match(/[a-zA-Z][a-zA-Z0-9_+#.-]{1,}/g) || []) pushKw(m);
+  }
+
+  const phrases = [];
+  for (const seg of segments) {
+    const cleanSeg = seg.replace(/^(?:请给出|帮我|请|麻烦|聊聊|讨论下|分析一下)+/, '').trim();
+    if (cleanSeg.length < 2 || STOPWORDS.has(cleanSeg)) continue;
+    phrases.push(cleanSeg.slice(0, 18));
+    if (phrases.length >= 4) break;
+  }
+
+  const kw = keywords.slice(0, 5);
+  const mainPhrase = phrases[0] || kw.slice(0, 2).join('、') || cleaned.slice(0, 16) || '当前讨论的问题';
+  const k1 = kw[0] || mainPhrase;
+  const k2 = kw.find((k) => k !== k1 && k !== mainPhrase) || phrases[1] || k1;
+  const k3 = kw.find((k) => k !== k1 && k !== k2) || phrases[2] || '边界兜底';
+  return { cleaned, keywords: kw, mainPhrase, k1, k2, k3 };
+}
+
+function pickPeerHistory(context, member, prompt) {
+  const history = Array.isArray(context?.history) ? context.history : [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const h = history[i];
+    const content = String(h?.content || '').replace(/\s+/g, ' ').trim();
+    if (!content || content.includes('正在思考与执行')) continue;
+    if (h.isSelf || (member.id && h.authorMemberId === member.id) || (h.name && h.name === member.name)) continue;
+    if (content === String(prompt).trim() || (content.length >= 8 && String(prompt).includes(content))) continue;
+    const snippet = content.replace(/@[\w一-龥-]+/g, '').trim().slice(0, 28);
+    if (!snippet) continue;
+    return { name: h.name || h.author?.name || '前面同学', snippet };
+  }
+  return null;
+}
+
+function buildContextualReply(member, prompt, context = {}) {
+  const role = member.roleTitle || '协作者';
+  const name = member.name || '';
+  const tag = role + name;
+  const { cleaned, k1, k2, k3, mainPhrase } = extractTopicParts(prompt);
+  const peer = pickPeerHistory(context, member, prompt);
+  const bridge = peer ? `刚才 ${peer.name} 提到「${peer.snippet}」，我顺着这个思路补一点：\n` : '';
+  const hash = [...mainPhrase].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
+
+  if (cleaned.length <= 20 && /你好|您好|嗨|hello|hi|在吗|欢迎/i.test(cleaned)) {
+    let half = '看方案、拆任务或者改代码都可以直接叫我。';
+    if (/架构/.test(tag)) half = '模块边界、方案取舍或者接口设计有拿不准的都可以直接叫我。';
+    else if (/产品|规划|经理|PM/i.test(tag)) half = '需求优先级、用户场景梳理这块随时可以找我一起对。';
+    else if (/研发|工程|开发|Forge|Codex|测试|评审|质量|Sentry/i.test(tag)) {
+      half = /测试|评审|质量|Sentry/.test(tag)
+        ? '有拿不准的风险点或者要补测试用例的地方随时叫我。'
+        : '写代码、查 bug 或者本地跑验证都可以直接喊我。';
+    }
+    const hello = hash % 2 === 0 ? `哈喽！我在群里，刚看完前面的讨论。${half}` : `嗨，我在！欢迎欢迎～${half}`;
+    return hello.slice(0, 110);
+  }
+
+  if (/架构/.test(tag)) {
+    return [
+      `${bridge}我理解「${mainPhrase}」的核心在于先把${k1}和${k2}的边界切清楚，而不是急着堆组件——尤其${k1}的状态归属一旦模糊，后面改起来最贵。`,
+      `- **模块划分**：${k1}收敛为独立模块，只暴露窄接口；${k2}通过事件或只读快照与它协作，避免直接读写对方内部状态。`,
+      `- **数据流与一致性**：涉及${k3}的链路先画清同步与异步边界，能最终一致的别做强事务，把补偿规则写显式。`,
+      `- **落地取舍**：第一版优先单进程内分模块跑通，接口签名先冻结，等调用量和规则复杂度上来再拆服务。`,
+      hash % 2 === 0
+        ? `要不先把${k1}的接口契约和状态归属定下来？我按这个拆一版模块清单。`
+        : `你更倾向先把${k1}做厚还是保持轻核心？定了我就按对应方向细化数据流。`,
+    ].join('\n\n');
+  }
+
+  if (/评审|Sentry|测试|质量|QA/i.test(tag)) {
+    return [
+      `${bridge}「${mainPhrase}」方向可行，但我会重点盯${k1}的异常边界和${k2}失败时的兜底，只测 happy path 肯定不够。`,
+      `- **风险点 1（${k1}）**：并发或重复触发下容易出现脏状态，必须验证幂等键与去重窗口，不能依赖调用方自觉。`,
+      `- **风险点 2（${k2} / ${k3}）**：外部依赖超时或半途失败时，要确认有没有半截写入；建议默认超时熔断 + 明确回滚/补偿路径。`,
+      `- **测试用例清单**：1) ${k1} 空值/超长/非法入参直接拒绝且不产生副作用；2) ${k2} 并发 50 次相同请求结果一致；3) ${k3} 链路人为注入超时，检查重试不放大流量。`,
+      `建议先补这 3 条最小回归用例再合入，需要我先把${k1}的用例骨架写出来吗？`,
+    ].join('\n\n');
+  }
+
+  if (/产品|规划|经理|PM/i.test(tag)) {
+    return [
+      `${bridge}从用户场景看，「${mainPhrase}」得先回答“谁在什么情况下最痛”：建议第一优先级押在${k1}上，把${k2}的高频路径打磨顺，别一口气铺全功能。`,
+      `- **核心场景优先级**：P0 只保留围绕${k1}的最短闭环（进来 → 完成目标 → 拿到结果），${k3}相关花哨能力先放 P1，避免稀释验证信号。`,
+      `- **边界与例外**：提前定好${k2}异常时用户看到什么（明确提示 + 可重试，而不是静默失败），这是口碑最容易翻车的地方。`,
+      `- **验收指标**：用可量化结果说话，比如${k1}任务完成率、平均耗时或流失节点，上线后按这个数据决定下一步。`,
+      `要不我们先对一下${k1}的目标用户和使用频率？确认后我直接拆 P0 需求清单。`,
+    ].join('\n\n');
+  }
+
+  // 研发 / Forge / 默认执行角色：贴关键词的实现步骤 + 简短代码块
+  const codeBlock = [
+    '```ts',
+    `// ${k1} -> ${k2} 最小流程骨架`,
+    'export async function run(input) {',
+    `  const ctx = validate(input);        // 校验${k1}入参`,
+    `  const out = await execute(ctx);     // 核心处理${k2}`,
+    '  return persist(out).catch(retry); // 失败兜底',
+    '}',
+    '```',
+  ].join('\n');
+  return [
+    `${bridge}「${mainPhrase}」这块可以直接按最小闭环落地：先把${k1}的主流程跑通，再补${k2}的异常分支，别一上来铺大架子。`,
+    `- **目录与分层**：拆成 \`src/core/\`（${k1}纯规则与状态转换，零 IO、方便单测）、\`src/adapters/\`（${k2}的外部读写与超时控制）和一层薄入口。`,
+    `- **实现顺序**：1) 写死${k1}的入参校验与错误码；2) 实现主状态转换并配表驱动单测；3) 接${k3}相关的并发锁/幂等保护，最后补结构化日志。`,
+    codeBlock,
+    `下一步建议先拿 3 组真实样例（正常、边界、并发各一）把${k1}的单测跑绿。要我直接按这个骨架把第一版文件列出来吗？`,
+  ].join('\n\n');
 }
