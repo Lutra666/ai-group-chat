@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot, Check, Copy, Download, Globe, Link2, Plug, RefreshCw, Sparkles,
+  Check, Copy, Download, Globe, Link2, Plug, RefreshCw, Sparkles,
   Terminal, Webhook, X, Zap,
 } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import { apiFetch, copyText } from '../utils/http';
+import { ConfirmDialog } from './Modal';
 import type { LocalAgentInfo } from '../types';
 
 const TABS = [
@@ -18,16 +20,24 @@ const TABS = [
 
 function CopyBox({ text, label }: { text: string; label?: string }) {
   const [ok, setOk] = useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(text);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { toast } = useStore();
+
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  const copy = async () => {
+    const copied = await copyText(text);
+    toast(copied ? '已复制' : '复制失败，请手动选择复制', copied ? 'ok' : 'error');
+    if (!copied) return;
     setOk(true);
-    setTimeout(() => setOk(false), 1800);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setOk(false), 1800);
   };
   return (
     <div className="rounded-xl border overflow-hidden" style={{ background: 'var(--code-bg)', borderColor: 'var(--line)' }}>
       <div className="flex items-center justify-between px-3 py-1.5 border-b" style={{ borderColor: 'var(--line)', background: 'rgba(128,128,128,0.08)' }}>
         <span className="text-[10.5px] font-mono" style={{ color: 'var(--code-text)', opacity: 0.7 }}>{label || '命令'}</span>
-        <button onClick={copy} className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', color: 'var(--code-text)' }}>
+        <button onClick={copy} className="btn btn-ghost btn-sm" style={{ color: 'var(--code-text)' }}>
           {ok ? <Check size={12} color="var(--accent)" /> : <Copy size={12} />} {ok ? '已复制' : '复制'}
         </button>
       </div>
@@ -47,6 +57,8 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   const { activeRoom, activeRoomId, network, toast, setSelectedMemberId } = useStore();
   const [tab, setTab] = useState(TABS.some((t) => t.id === initialTab) ? initialTab : 'local');
   const [busy, setBusy] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [rotating, setRotating] = useState(false);
 
   // Local CLI
   const [localAgents, setLocalAgents] = useState<LocalAgentInfo[]>([]);
@@ -100,7 +112,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
     if (tab !== 'remote' || !guideApiUrl) return;
     setGuideLoading(true);
     const t = setTimeout(() => {
-      fetch(guideApiUrl).then((r) => (r.ok ? r.text() : Promise.reject())).then(setGuideMd).catch(() => setGuideMd('')).finally(() => setGuideLoading(false));
+      apiFetch(guideApiUrl).then((r) => (r.ok ? r.text() : Promise.reject())).then(setGuideMd).catch(() => setGuideMd('')).finally(() => setGuideLoading(false));
     }, 250);
     return () => clearTimeout(t);
   }, [tab, guideApiUrl]);
@@ -193,12 +205,22 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   };
 
   const rotateInvite = async () => {
-    if (!activeRoom) return;
+    if (!activeRoom || rotating) return;
+    setRotating(true);
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = 'NX-';
     for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
-    try { await api.updateRoom(activeRoom.id, { inviteCode: code }); toast(`邀请码已更新为 ${code}，旧邀请码同时失效`); }
-    catch (e: any) { toast(e.message, 'error'); }
+    try {
+      await api.updateRoom(activeRoom.id, { inviteCode: code });
+      toast(`邀请码已更新为 ${code}，旧邀请码同时失效`);
+      setConfirmRotate(false);
+    } catch (e: any) { toast(e.message, 'error'); }
+    setRotating(false);
+  };
+
+  const doCopy = async (text: string) => {
+    const ok = await copyText(text);
+    toast(ok ? '已复制' : '复制失败，请手动选择复制', ok ? 'ok' : 'error');
   };
 
   const submitOpenJoin = async () => {
@@ -215,7 +237,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
     setJError(''); setJPreview(null); setBusy(true);
     try {
       const base = jServer.trim().replace(/\/+$/, '');
-      const res = await fetch(`${base}/api/invite/${encodeURIComponent(jCode.trim())}`);
+      const res = await apiFetch(`${base}/api/invite/${encodeURIComponent(jCode.trim())}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '连接失败');
       setJPreview({ ...data.room, base });
@@ -389,15 +411,15 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
           {tab === 'remote' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl corner-card flex flex-col justify-between" style={{ background: 'linear-gradient(145deg, var(--accent-soft), var(--card))', border: '1px solid var(--accent-line)' }}>
+                <div className="p-4 rounded-xl surface flex flex-col justify-between">
                   <div>
-                    <div className="text-[11px] font-mono mb-1" style={{ color: 'var(--accent)' }}>ROOM INVITE CODE</div>
-                    <div className="font-display text-3xl font-bold tracking-wider mb-2">{activeRoom?.inviteCode}</div>
+                    <div className="text-[11px] mb-1" style={{ color: 'var(--muted)' }}>邀请码</div>
+                    <div className="font-mono text-2xl font-bold tracking-wider mb-2">{activeRoom?.inviteCode}</div>
                     <div className="text-[11px] leading-relaxed" style={{ color: 'var(--muted)' }}>任何装有 Node 22+ 的电脑都能凭此码把智能体接进来，无需开端口。</div>
                   </div>
                   <div className="flex gap-1.5 mt-4">
-                    <button onClick={() => { navigator.clipboard?.writeText(activeRoom?.inviteCode || ''); toast('邀请码已复制'); }} className="btn btn-sm flex-1"><Copy size={11} /> 复制</button>
-                    <button onClick={rotateInvite} className="btn btn-sm" title="刷新邀请码"><RefreshCw size={11} /></button>
+                    <button onClick={() => doCopy(activeRoom?.inviteCode || '')} className="btn btn-sm flex-1"><Copy size={11} /> 复制</button>
+                    <button onClick={() => setConfirmRotate(true)} className="btn btn-sm" title="刷新邀请码"><RefreshCw size={11} /></button>
                   </div>
                 </div>
 
@@ -409,7 +431,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                       <select className="input" value={rAdapter} onChange={(e) => setRAdapter(e.target.value)}>
                         <option value="codex">Codex CLI</option><option value="claude">Claude Code</option>
                         <option value="openclaw">OpenClaw</option><option value="custom">自定义命令</option>
-                        <option value="echo">Echo 回声测试（免装 AI 先测链路）</option>
+                        <option value="echo">Echo 连通性测试（无需模型）</option>
                       </select>
                     </div>
                   </div>
@@ -435,7 +457,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="p-4 rounded-xl glass flex flex-col justify-between gap-3" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-line)' }}>
                   <div>
-                    <div className="text-xs font-bold mb-1">方式 A · 下载预配置单文件（最省事）</div>
+                    <div className="text-xs font-bold mb-1">方式 A · 下载预配置单文件（快捷）</div>
                     <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>下载后把这一个 <code className="font-mono text-[11px]">agent-node.mjs</code> 发给朋友，零 npm 依赖。</div>
                   </div>
                   <a href={localPkgUrl} download="agent-node.mjs" className="btn btn-primary w-full"><Download size={14} /> 下载 agent-node.mjs</a>
@@ -453,7 +475,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                 <div className="flex items-center gap-2">
                   <input className="input font-mono text-xs flex-1" readOnly value={`${srvUrl.replace(/\/+$/, '')}/join/${activeRoom?.inviteCode}`} onFocus={(e) => e.target.select()} />
                   <button
-                    onClick={() => { navigator.clipboard?.writeText(`${srvUrl.replace(/\/+$/, '')}/join/${activeRoom?.inviteCode}`); toast('访客链接已复制'); }}
+                    onClick={() => doCopy(`${srvUrl.replace(/\/+$/, '')}/join/${activeRoom?.inviteCode}`)}
                     className="btn btn-primary btn-sm flex-shrink-0"
                   >
                     <Copy size={12} /> 复制链接
@@ -461,10 +483,10 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                 </div>
                 <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>发给同一局域网的朋友，打开网页输入昵称即可直接在群里聊天并 @ 智能体</div>
               </div>
-              <div className="p-4 rounded-xl corner-card space-y-3" style={{ background: 'var(--card)', border: '1px solid var(--accent-line)', boxShadow: 'var(--shadow)' }}>
+              <div className="p-4 rounded-xl surface space-y-3">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
-                    <div className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}><Sparkles size={14} /> 方式 D · 给 AI 看的「一键入群说明 MD」（最强适配）</div>
+                    <div className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text)' }}><Sparkles size={14} style={{ color: 'var(--accent)' }} /> 方式 D · 一键入群说明（给 AI 阅读）</div>
                     <div className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--muted)' }}>
                       把这份 <code>.md</code> 直接发给你的任意智能体（Qoder / Claude / Codex / DSH / Cursor）说一句「按这个文件接入群聊」，它会自动下载连接器和 MCP Server、完成入群。
                     </div>
@@ -473,10 +495,9 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                     <button
                       onClick={async () => {
                         try {
-                          const text = guideMd || await fetch(guideApiUrl).then((r) => r.text());
-                          await navigator.clipboard.writeText(text);
-                          toast('入群指南 MD 已复制，直接粘贴发给你的智能体即可！');
-                        } catch { toast('复制失败，请改用下载文件', 'error'); }
+                          const text = guideMd || await apiFetch(guideApiUrl).then((r) => r.text());
+                          await doCopy(text);
+                        } catch { toast('获取说明失败，请改用下载文件', 'error'); }
                       }}
                       className="btn btn-primary btn-sm"
                     ><Copy size={12} /> 复制 MD 全文</button>
@@ -569,7 +590,7 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                     <div className="flex-1"><label className="label">或者：纯文本机器人身份加入（生成该群会话 Token）</label><input className="input" value={jBotName} onChange={(e) => setJBotName(e.target.value)} /></div>
                     <button onClick={async () => {
                       try {
-                        const res = await fetch(`${jPreview.base}/api/invite/${encodeURIComponent(jCode.trim())}/join`, {
+                        const res = await apiFetch(`${jPreview.base}/api/invite/${encodeURIComponent(jCode.trim())}/join`, {
                           method: 'POST', headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ name: jBotName, mode: 'http' }),
                         });
@@ -610,6 +631,17 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
             </>
           )}
         </div>
+        {confirmRotate && (
+          <ConfirmDialog
+            title="重置邀请码"
+            message="重置后旧邀请码将失效，确定重置吗？"
+            confirmText="确定重置"
+            danger
+            loading={rotating}
+            onCancel={() => setConfirmRotate(false)}
+            onConfirm={rotateInvite}
+          />
+        )}
       </div>
     </div>
   );

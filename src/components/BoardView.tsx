@@ -24,9 +24,16 @@ function NewTaskModal({ onClose }: { onClose: () => void }) {
   const [priority, setPriority] = useState('medium');
   const [autoRun, setAutoRun] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [titleErr, setTitleErr] = useState('');
 
   const submit = async () => {
-    if (!title.trim()) return;
+    if (busy) return;
+    if (!title.trim()) {
+      setTitleErr('请输入任务标题');
+      toast('请输入任务标题', 'error');
+      return;
+    }
+    setTitleErr('');
     setBusy(true);
     try {
       await api.createTask(activeRoomId, { title: title.trim(), description: desc.trim(), assigneeMemberId: assignee || null, priority, channelId: activeChannelId, autoRun: autoRun && !!assignee });
@@ -44,7 +51,11 @@ function NewTaskModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} className="btn btn-ghost btn-sm"><X size={15} /></button>
         </div>
         <div className="p-5 space-y-3.5">
-          <div><label className="label">任务标题</label><input autoFocus className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：评估邀请码协议的安全性" /></div>
+          <div>
+            <label className="label">任务标题</label>
+            <input autoFocus className="input" value={title} onChange={(e) => { setTitle(e.target.value); if (titleErr) setTitleErr(''); }} placeholder="例如：评估邀请码协议的安全性" style={titleErr ? { borderColor: 'var(--danger)' } : undefined} />
+            {titleErr && <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 4 }}>{titleErr}</div>}
+          </div>
           <div><label className="label">任务说明</label><textarea className="input" rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="补充背景、期望产出与约束条件…" /></div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -67,7 +78,7 @@ function NewTaskModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="p-4 border-t flex justify-end gap-2" style={{ borderColor: 'var(--line)' }}>
           <button onClick={onClose} className="btn">取消</button>
-          <button onClick={submit} disabled={busy || !title.trim()} className="btn btn-primary">创建任务</button>
+          <button onClick={submit} disabled={busy} className="btn btn-primary">{busy ? <><Loader2 size={13} className="spin" />创建中…</> : '创建任务'}</button>
         </div>
       </div>
     </div>
@@ -179,12 +190,12 @@ export function BoardView() {
             <option value="">全部负责人</option>
             {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <button onClick={() => setShowNew(true)} className="btn btn-primary btn-sm" style={{ padding: '6px 12px', fontSize: 12 }}><Plus size={13} /> 新建任务</button>
+          <button onClick={() => setShowNew(true)} className="btn btn-primary"><Plus size={13} /> 新建任务</button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-x-auto overflow-y-hidden p-4">
-        <div className="grid gap-3 h-full" style={{ gridTemplateColumns: 'repeat(4, minmax(192px, 1fr))', minWidth: 800 }}>
+      <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 min-w-0" style={{ minWidth: 0 }}>
+        <div className="grid gap-3 h-full" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', minWidth: 0 }}>
           {COLS.map((col) => {
             const list = filtered.filter((t) => t.status === col.key);
             return (
@@ -214,14 +225,14 @@ export function BoardView() {
                         draggable
                         onDragStart={(e) => { setDragId(t.id); e.dataTransfer.setData('text/plain', t.id); }}
                         onClick={() => setDetailId(t.id)}
-                        className="card-elev rounded-xl p-3 cursor-pointer transition-all hover:-translate-y-0.5"
+                        className="card-elev rounded-xl p-3 cursor-pointer transition-all min-w-0"
                         style={{ opacity: dragId === t.id ? 0.5 : 1 }}
                       >
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <span className={`chip ${pr.cls}`} style={{ fontSize: 10 }}>{pr.label}</span>
                           {t.status === 'doing' && assignee?.status === 'busy' && <Loader2 size={12} className="spin" color="var(--warn)" />}
                         </div>
-                        <div className="font-medium text-[13px] leading-snug mb-1.5">{t.title}</div>
+                        <div className="font-medium text-[13px] leading-snug mb-1.5 break-words">{t.title}</div>
                         {t.description && <p className="text-[11px] line-clamp-2 mb-2.5" style={{ color: 'var(--dim)', WebkitLineClamp: 2, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{t.description}</p>}
                         <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
                           {assignee ? (
@@ -232,9 +243,9 @@ export function BoardView() {
                             </div>
                           ) : <span className="text-[11px]" style={{ color: 'var(--dim)' }}>未指派</span>}
                           <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                            {col.key === 'todo' && <button onClick={() => moveTask(t.id, 'doing')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px' }} title="移到进行中">开始</button>}
-                            {col.key === 'doing' && <button onClick={() => moveTask(t.id, 'review')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px', color: 'var(--accent2)' }}>送验收</button>}
-                            {col.key === 'review' && <button onClick={() => moveTask(t.id, 'done')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px', color: 'var(--accent)' }}>验收✓</button>}
+                            {col.key === 'todo' && <button onClick={() => moveTask(t.id, 'doing')} className="btn btn-ghost btn-sm" title="移到进行中">开始</button>}
+                            {col.key === 'doing' && <button onClick={() => moveTask(t.id, 'review')} className="btn btn-ghost btn-sm" style={{ color: 'var(--accent2)' }}>送验收</button>}
+                            {col.key === 'review' && <button onClick={() => moveTask(t.id, 'done')} className="btn btn-ghost btn-sm" style={{ color: 'var(--accent)' }}>验收</button>}
                           </div>
                         </div>
                       </div>

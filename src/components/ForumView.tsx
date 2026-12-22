@@ -97,7 +97,7 @@ export function ForumView() {
             </button>
           ))}
         </div>
-        <button onClick={() => setCreating(!creating)} className="btn btn-primary btn-sm" style={{ padding: '6px 12px', fontSize: 12 }}>
+        <button onClick={() => setCreating(!creating)} className="btn btn-primary btn-sm">
           <Plus size={14} /> 发起主题帖
         </button>
       </div>
@@ -209,7 +209,7 @@ export function ForumView() {
                         <Markdown text={r.content} />
                       </div>
                     ))}
-                    {replies.length === 0 && <div className="text-xs text-center py-6 rounded-xl surface" style={{ color: 'var(--dim)' }}>沙发虚位以待，来发表第一条看法或 @ 智能体参与</div>}
+                    {replies.length === 0 && <div className="text-xs text-center py-6 rounded-xl surface" style={{ color: 'var(--dim)' }}>暂无回复，欢迎发表看法</div>}
                   </div>
                 </div>
 
@@ -217,7 +217,7 @@ export function ForumView() {
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>回复本主题</span>
                     <div className="flex items-center gap-1 flex-wrap justify-end">
-                      <span className="text-[10px] mr-1" style={{ color: 'var(--dim)' }}>召唤智能体：</span>
+                      <span className="text-[10px] mr-1" style={{ color: 'var(--dim)' }}>提及成员：</span>
                       {bots.slice(0, 5).map((b) => {
                         const on = replyTargets.includes(b.id);
                         return <button key={b.id} onClick={() => setReplyTargets(on ? replyTargets.filter((x) => x !== b.id) : [...replyTargets, b.id])} className={`chip ${on ? 'chip-lime' : ''}`} style={{ cursor: 'pointer' }}>{b.name}</button>;
@@ -226,7 +226,7 @@ export function ForumView() {
                   </div>
                   <textarea className="input mb-2.5" rows={3} placeholder="写下回复内容…也可选择上方智能体一起参与" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
                   <div className="flex justify-end">
-                    <button onClick={submitReply} disabled={busy || !replyText.trim()} className="btn btn-primary btn-sm" style={{ fontSize: 12, padding: '6px 14px' }}><Send size={12} /> 回复</button>
+                    <button onClick={submitReply} disabled={busy || !replyText.trim()} className="btn btn-primary btn-sm"><Send size={12} /> 回复</button>
                   </div>
                 </div>
               </div>

@@ -4,7 +4,9 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useStore } from '../store';
+import { apiFetch } from '../utils/http';
 import { Avatar, SourceBadge } from './Avatar';
+import { ConfirmDialog } from './Modal';
 
 interface DialogueState {
   active: boolean;
@@ -42,6 +44,9 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
   const [topic, setTopic] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [rounds, setRounds] = useState<1 | 2 | 3>(2);
+  const [topicErr, setTopicErr] = useState('');
+  const [memberErr, setMemberErr] = useState('');
+  const [confirmStop, setConfirmStop] = useState(false);
   const preselectedRef = useRef(false);
 
   const bots = useMemo(
@@ -52,7 +57,7 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
   const fetchState = useCallback(async (silent = true) => {
     if (!activeRoomId) { setLoading(false); return; }
     try {
-      const res = await fetch(`/api/rooms/${activeRoomId}/dialogue`);
+      const res = await apiFetch(`/api/rooms/${activeRoomId}/dialogue`);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok !== false && data.state) {
         setState(data.state as DialogueState);
@@ -88,10 +93,12 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
   const toggleMember = (id: string) => {
     if (selected.includes(id)) {
       setSelected(selected.filter((x) => x !== id));
+      setMemberErr('');
     } else if (selected.length >= 4) {
-      toast('最多选择 4 位出战智能体', 'error');
+      toast('最多选择 4 位参与智能体', 'error');
     } else {
       setSelected([...selected, id]);
+      setMemberErr('');
     }
   };
 
@@ -99,7 +106,7 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
     if (busy || !activeRoomId) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/rooms/${activeRoomId}/dialogue/action`, {
+      const res = await apiFetch(`/api/rooms/${activeRoomId}/dialogue/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
@@ -115,12 +122,18 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
   };
 
   const startDialogue = async () => {
-    if (!topic.trim()) return toast('请填写串聊议题', 'error');
-    if (selected.length < 2 || selected.length > 4) return toast('请选择 2~4 位出战智能体', 'error');
     if (!activeRoomId || busy) return;
+    const tEmpty = !topic.trim();
+    const badCount = selected.length < 2 || selected.length > 4;
+    setTopicErr(tEmpty ? '请填写串聊议题' : '');
+    setMemberErr(badCount ? '请选择 2~4 位参与智能体' : '');
+    if (tEmpty || badCount) {
+      toast(tEmpty ? '请填写串聊议题' : '请选择 2~4 位参与智能体', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      const res = await fetch(`/api/rooms/${activeRoomId}/dialogue/start`, {
+      const res = await apiFetch(`/api/rooms/${activeRoomId}/dialogue/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -231,13 +244,13 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
                   <button onClick={() => doAction(state.paused ? 'resume' : 'pause')} disabled={busy} className="btn btn-sm">
                     {state.paused ? <Play size={12} /> : <Pause size={12} />} {state.paused ? '继续串聊' : '暂停'}
                   </button>
-                  <button onClick={() => doAction('stop')} disabled={busy} className="btn btn-sm btn-danger">
+                  <button onClick={() => setConfirmStop(true)} disabled={busy} className="btn btn-sm btn-danger">
                     <Square size={11} /> 结束串聊
                   </button>
                 </div>
               </div>
 
-              <button onClick={onClose} className="btn btn-primary w-full justify-center py-2.5 text-sm">
+              <button onClick={onClose} className="btn btn-primary w-full">
                 <Eye size={15} /> 回到群里实时围观发言
               </button>
             </div>
@@ -291,8 +304,10 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
                   rows={2}
                   placeholder="抛出一个值得争论或共创的问题…"
                   value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
+                  onChange={(e) => { setTopic(e.target.value); if (topicErr) setTopicErr(''); }}
+                  style={topicErr ? { borderColor: 'var(--danger)' } : undefined}
                 />
+                {topicErr && <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 4 }}>{topicErr}</div>}
                 <div className="flex items-center gap-1.5 flex-wrap mt-2">
                   <Sparkles size={11} className="flex-shrink-0" color="var(--dim)" />
                   {EXAMPLES.map((ex) => (
@@ -311,7 +326,7 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
 
               {/* Members */}
               <div>
-                <label className="label">选择出战智能体（2~4 位）</label>
+                <label className="label">选择参与智能体（2~4 位）</label>
                 {bots.length ? (
                   <div className="grid grid-cols-2 gap-2.5">
                     {bots.map((m) => {
@@ -356,6 +371,7 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
                   <span>发言顺序：选中的先后顺序（当前已选 {selected.length} 位）</span>
                   <span style={{ color: selected.length >= 2 && selected.length <= 4 ? accentColor : 'var(--warn)' }}>需 2~4 位</span>
                 </div>
+                {memberErr && <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 4 }}>{memberErr}</div>}
               </div>
 
               {/* Rounds */}
@@ -394,15 +410,25 @@ export function DialogueModal({ onClose }: { onClose: () => void }) {
                   onClick={startDialogue}
                   disabled={busy}
                   className="btn btn-primary"
-                  style={{ padding: '8px 20px' }}
                 >
                   {busy ? <Loader2 size={14} className="spin" /> : mode === 'debate' ? <Swords size={14} /> : <Handshake size={14} />}
-                  {busy ? '启动中…' : mode === 'debate' ? '开始辩论' : '开始共创'}
+                  {busy ? '处理中…' : mode === 'debate' ? '开始辩论' : '开始共创'}
                 </button>
               </div>
             </div>
           )}
         </div>
+        {confirmStop && (
+          <ConfirmDialog
+            title="结束串聊"
+            message="确定结束当前进行中的多智能体对话吗？"
+            confirmText="结束串聊"
+            danger
+            loading={busy}
+            onCancel={() => setConfirmStop(false)}
+            onConfirm={async () => { await doAction('stop'); setConfirmStop(false); }}
+          />
+        )}
       </motion.div>
     </div>
   );

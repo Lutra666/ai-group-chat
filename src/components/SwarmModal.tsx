@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, Clock, Compass, Crown, FlaskConical,
+  AlertTriangle, Check, ChevronDown, Clock, Compass, FlaskConical,
   Hammer, Hexagon, Loader2, Search, ShieldCheck, Sparkles, Users, X,
 } from 'lucide-react';
 import { useStore } from '../store';
+import { apiFetch } from '../utils/http';
 import { Markdown } from './Markdown';
 
 interface SwarmBee {
@@ -50,7 +51,7 @@ const EXAMPLES = [
 
 const RUN_STATUS: Record<SwarmRun['status'], { label: string; chip: string }> = {
   running: { label: '运行中', chip: 'chip-cyan' },
-  synthesizing: { label: '蜂后汇总中', chip: 'chip-amber' },
+  synthesizing: { label: '正在汇总结果…', chip: 'chip-amber' },
   done: { label: '已完成', chip: 'chip-lime' },
   error: { label: '异常', chip: 'chip-rose' },
 };
@@ -63,7 +64,7 @@ function formatTime(iso?: string) {
 }
 
 export function SwarmModal({ onClose }: { onClose: () => void }) {
-  const { activeRoom, members, toast } = useStore() as any;
+  const { activeRoom, members, toast } = useStore();
   const roomId: string | undefined = activeRoom?.id;
 
   const [goal, setGoal] = useState('');
@@ -75,6 +76,7 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
   const [taskSyncing, setTaskSyncing] = useState<Record<string, boolean>>({});
   const [taskSynced, setTaskSynced] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [goalErr, setGoalErr] = useState('');
   const [swarms, setSwarms] = useState<SwarmRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -85,7 +87,7 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
   const fetchSwarms = useCallback(async (silent = true) => {
     if (!roomId) { setLoading(false); return; }
     try {
-      const res = await fetch(`/api/swarms?roomId=${encodeURIComponent(roomId)}`);
+      const res = await apiFetch(`/api/swarms?roomId=${encodeURIComponent(roomId)}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       if (!mountedRef.current) return;
@@ -116,32 +118,41 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
 
   const launch = async () => {
     const text = goal.trim();
-    if (!text || !roomId || busy) return;
+    if (!roomId || busy) return;
+    if (!text) {
+      setGoalErr('请输入任务目标');
+      toast('请输入任务目标', 'error');
+      return;
+    }
+    setGoalErr('');
     if (roles.length === 0) {
-      toast?.('请至少选择 1 个蜂群角色', 'error');
+      toast('请至少选择 1 个参与角色', 'error');
       return;
     }
     setBusy(true);
     try {
       if (engine === 'openai' && !oaiCfg.model.trim()) {
-        toast?.('请填写 Model 名称', 'error');
+        toast('请填写 Model 名称', 'error');
         setBusy(false);
         return;
       }
       const body: any = { goal: text, roles, useExisting, engine, crossReview };
       if (engine === 'openai') body.openaiConfig = { baseUrl: oaiCfg.baseUrl, apiKey: oaiCfg.apiKey, model: oaiCfg.model };
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/swarms`, {
+      const res = await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/swarms`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!res.ok || !data.ok) {
+        if (res.status === 400) setGoalErr(data.error || '任务目标参数有误，请调整后重试');
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
       setExpandedId(data.swarm?.id || undefined);
-      toast?.('蜂群已出发！结果将自动汇总到当前工作群并生成看板记录');
+      toast('并行任务已启动，结果将自动汇总到当前群聊并同步看板');
       await fetchSwarms(true);
     } catch (e: any) {
-      toast?.(e?.message || '释放蜂群失败', 'error');
+      toast(e?.message || '启动并行任务失败', 'error');
     } finally {
       if (mountedRef.current) setBusy(false);
     }
@@ -151,20 +162,20 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
     if (taskSyncing[swarmId] || taskSynced[swarmId]) return;
     setTaskSyncing((p) => ({ ...p, [swarmId]: true }));
     try {
-      const res = await fetch(`/api/swarms/${swarmId}/to-tasks`, { method: 'POST' });
+      const res = await apiFetch(`/api/swarms/${swarmId}/to-tasks`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       const count = data.count ?? data.created ?? data.tasks?.length ?? 0;
       setTaskSynced((p) => ({ ...p, [swarmId]: true }));
-      toast?.(`已将蜂群行动清单转成 ${count} 条看板任务`);
+      toast(`已将执行行动清单转成 ${count} 条看板任务`);
     } catch (e: any) {
-      toast?.(e?.message || '转看板任务失败', 'error');
+      toast(e?.message || '转看板任务失败', 'error');
     } finally {
       setTaskSyncing((p) => ({ ...p, [swarmId]: false }));
     }
   };
 
-  const onlineCount = Array.isArray(members) ? members.filter((m: any) => m.status === 'online' || m.status === 'busy').length : 0;
+  const onlineCount = members.filter((m) => m.status === 'online' || m.status === 'busy').length;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -174,10 +185,10 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
           <div>
             <div className="font-bold text-base flex items-center gap-2">
               <Hexagon size={18} color="var(--accent)" />
-              蜂群作战 · Swarm
+              蜂群并行协作
             </div>
             <div className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
-              多只智能体围绕同一目标并行开工，蜂后自动汇总共识与分歧
+              多只智能体围绕同一目标并行开工，自动汇总共识与分歧
             </div>
           </div>
           <button onClick={onClose} className="btn btn-ghost btn-sm" title="关闭">
@@ -188,9 +199,9 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
         {/* 内容区 */}
         <div className="p-5 overflow-y-auto flex-1 space-y-5">
           {/* 发起面板 */}
-          <div className="card-elev" style={{ padding: 18 }}>
+          <section className="pb-5 border-b space-y-0" style={{ borderColor: 'var(--line)' }}>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold" style={{ color: 'var(--text)' }}>作战目标</span>
+              <span className="text-xs font-semibold" style={{ color: 'var(--text)' }}>任务目标</span>
               <span className="text-[11px]" style={{ color: 'var(--dim)' }}>
                 当前工作群：{activeRoom?.name || roomId || '未选择'}{onlineCount > 0 ? ` · ${onlineCount} 位智能体在线` : ''}
               </span>
@@ -199,10 +210,11 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
               className="input"
               rows={2}
               value={goal}
-              onChange={(e) => setGoal(e.target.value)}
+              onChange={(e) => { setGoal(e.target.value); if (goalErr) setGoalErr(''); }}
               placeholder="例如：设计一套面向大学生团队的 AI 自习室产品方案"
-              style={{ resize: 'vertical' }}
+              style={{ resize: 'vertical', ...(goalErr ? { borderColor: 'var(--danger)' } : {}) }}
             />
+            {goalErr && <div style={{ color: 'var(--danger)', fontSize: 11.5, marginTop: 4 }}>{goalErr}</div>}
             <div className="flex flex-wrap gap-1.5 mt-2">
               {EXAMPLES.map((ex, i) => (
                 <button
@@ -262,7 +274,7 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
 
             {/* 角色选择 */}
             <div className="flex items-center justify-between mt-4 mb-2">
-              <span className="text-xs font-semibold">选择出战角色 <span style={{ color: 'var(--dim)', fontWeight: 400 }}>（已选 {roles.length}/5）</span></span>
+              <span className="text-xs font-semibold">参与角色 <span style={{ color: 'var(--dim)', fontWeight: 400 }}>（已选 {roles.length}/5）</span></span>
             </div>
             <div className="grid grid-cols-5 gap-2 max-md:flex max-md:flex-wrap">
               {ROLES.map((r) => {
@@ -311,17 +323,17 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy || !goal.trim() || !roomId}
+                disabled={busy || !roomId}
                 onClick={launch}
               >
                 {busy ? <Loader2 size={14} className="spin" /> : <Hexagon size={14} />}
-                {busy ? '释放中…' : '释放蜂群'}
+                {busy ? '处理中…' : '开始并行任务'}
               </button>
             </div>
             <div className="text-[11px] mt-2" style={{ color: 'var(--dim)' }}>
-              提示：蜂群结果会自动汇总发送到当前工作群并生成看板记录。
+              提示：执行结果会自动汇总发送到当前工作群并生成看板记录。
             </div>
-          </div>
+          </section>
 
           {/* 蜂群任务队列 */}
           <div>
@@ -345,7 +357,7 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
             ) : swarms.length === 0 ? (
               <div className="surface p-8 text-center text-xs" style={{ color: 'var(--muted)' }}>
                 <Hexagon size={26} className="mx-auto mb-2 opacity-40" />
-                还没有蜂群作战记录，输入目标并点击「释放蜂群」发起第一场协同作战吧。
+                还没有并行任务记录，输入目标并点击「开始并行任务」发起第一次协同任务吧。
               </div>
             ) : (
               <div className="space-y-3">
@@ -360,7 +372,7 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                   const steps = [
                     { key: 'draft', label: '初稿' },
                     ...(hasReview ? [{ key: 'review', label: '交叉互评' }] : []),
-                    { key: 'synthesize', label: '蜂后汇总' },
+                    { key: 'synthesize', label: '结果汇总' },
                     { key: 'done', label: '完成' },
                   ];
                   let curIdx = steps.findIndex((s) => s.key === run.phase);
@@ -389,7 +401,7 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                           <div className="flex items-center gap-2 flex-shrink-0">
                             <span className={`chip ${st.chip}`}>
                               {run.status === 'running' && <Loader2 size={10} className="spin" />}
-                              {run.status === 'synthesizing' && <Crown size={10} />}
+                              {run.status === 'synthesizing' && <Loader2 size={10} className="spin" />}
                               {run.status === 'done' && <Check size={10} />}
                               {run.status === 'error' && <AlertTriangle size={10} />}
                               {st.label}
@@ -452,21 +464,15 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                           </div>
 
                           {run.status === 'synthesizing' && (
-                            <div className="rounded-xl p-3 text-xs flex items-center gap-2" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
-                              <Loader2 size={14} className="spin" /> 蜂后正在汇总各只蜂的产出，梳理共识与分歧…
+                            <div className="rounded-lg px-3 py-2 text-xs flex items-center gap-2" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                              <Loader2 size={14} className="spin" /> 正在汇总结果…
                             </div>
                           )}
 
                           {run.status === 'done' && run.summary && (
-                            <div
-                              className="rounded-xl p-4"
-                              style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent-line)' }}
-                            >
-                              <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-sm mb-2.5" style={{ color: 'var(--accent)' }}>
-                                <span className="flex items-center gap-2">
-                                  <Crown size={16} />
-                                  蜂后汇总报告
-                                </span>
+                            <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--line)' }}>
+                              <div className="flex items-center justify-between flex-wrap gap-2 font-semibold text-[13px]" style={{ color: 'var(--text)' }}>
+                                <span>执行结果汇总</span>
                                 <div className="flex items-center gap-2">
                                   <button
                                     type="button"
@@ -481,11 +487,11 @@ export function SwarmModal({ onClose }: { onClose: () => void }) {
                                     disabled={taskSyncing[run.id] || taskSynced[run.id]}
                                     onClick={(e) => { e.stopPropagation(); convertToTasks(run.id); }}
                                   >
-                                    {taskSyncing[run.id] ? '同步中…' : taskSynced[run.id] ? '已同步看板' : '转为看板任务'}
+                                    {taskSyncing[run.id] ? '处理中…' : taskSynced[run.id] ? '已同步看板' : '转为看板任务'}
                                   </button>
                                 </div>
                               </div>
-                              <div className="rounded-lg p-3" style={{ background: 'var(--card)' }}>
+                              <div>
                                 <Markdown text={run.summary} />
                               </div>
                             </div>

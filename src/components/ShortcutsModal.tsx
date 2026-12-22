@@ -140,7 +140,7 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }) {
               </li>
               <li className="flex gap-2">
                 <span style={{ color: 'var(--accent)' }}>•</span>
-                <span>顶部「蜂群」按钮可一次放出多只智能体并行完成一个目标，最后汇总成报告。</span>
+                <span>右上角「更多 → 并行任务（蜂群）」可让多只智能体并行完成一个目标并汇总报告。</span>
               </li>
               <li className="flex gap-2">
                 <span style={{ color: 'var(--accent)' }}>•</span>

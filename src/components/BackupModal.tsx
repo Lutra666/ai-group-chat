@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Database, Download, ShieldCheck, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
+import { apiFetch } from '../utils/http';
 
 export function BackupModal({ onClose }: { onClose: () => void }) {
   const { activeRoom, activeRoomId, channels, members, messages, tasks, toast } = useStore();
@@ -26,7 +27,7 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
     if (exporting) return;
     setExporting(true);
     try {
-      const res = await fetch('/api/backup');
+      const res = await apiFetch('/api/backup');
       if (!res.ok) throw new Error(`导出接口返回 ${res.status}`);
       const data = await res.json();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -63,7 +64,7 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
 
     setImporting(true);
     try {
-      const res = await fetch('/api/backup/import', {
+      const res = await apiFetch('/api/backup/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed),
@@ -104,7 +105,7 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
           {/* 版本与统计卡片 */}
           <div className="card-elev p-4">
             <div className="flex items-center justify-between mb-3">
-              <span className="chip chip-lime font-mono">NEXUS V3.0.0</span>
+              <span className="chip chip-lime font-mono">NEXUS V3.1.0</span>
               <span className="text-xs" style={{ color: 'var(--dim)' }}>本地持久化数据</span>
             </div>
             <div className="text-sm font-semibold mb-3">

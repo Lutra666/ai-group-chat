@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookMarked, Lightbulb, Megaphone, Plus, Save, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
+import { apiFetch } from '../utils/http';
 
 interface MemoryFact {
   id: string;
@@ -32,7 +33,7 @@ export function MemoryModal({ onClose }: { onClose: () => void }) {
       return;
     }
     setLoading(true);
-    fetch('/api/rooms/' + roomId + '/memory')
+    apiFetch('/api/rooms/' + roomId + '/memory')
       .then(async (res) => {
         if (!res.ok) throw new Error('加载记忆失败');
         return res.json();
@@ -68,7 +69,7 @@ export function MemoryModal({ onClose }: { onClose: () => void }) {
     if (!roomId || saving) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/rooms/' + roomId + '/memory', {
+      const res = await apiFetch('/api/rooms/' + roomId + '/memory', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ announcement, facts }),
@@ -108,11 +109,15 @@ export function MemoryModal({ onClose }: { onClose: () => void }) {
         {/* 内容区 */}
         <div className="p-5 overflow-y-auto flex-1 space-y-5">
           {loading ? (
-            <div className="py-12 text-center text-sm" style={{ color: 'var(--muted)' }}>正在加载群记忆…</div>
+            <div className="space-y-3 py-1">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="rounded-lg animate-pulse" style={{ height: 32, background: 'var(--card-hover)' }} />
+              ))}
+            </div>
           ) : (
             <>
               {/* 群公告 */}
-              <div className="card-elev p-4">
+              <div className="surface p-4">
                 <div className="flex items-center gap-2 mb-2 font-semibold text-sm">
                   <Megaphone size={15} color="var(--accent)" />
                   群公告
