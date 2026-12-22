@@ -7,6 +7,7 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
   const socketsByMember = new Map(); // memberId -> ws
   const clientsBySocket = new Map(); // ws -> { memberIds: Set, roomId }
   const pendingRuns = new Map(); // runId -> { resolve, timer, ws, streamed }
+  let closed = false;
 
   function resolveAuthToken(token) {
     if (!token) return null;
@@ -118,7 +119,7 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
 
     ws.on('close', () => {
       const meta = clientsBySocket.get(ws);
-      if (meta) {
+      if (meta && !closed) {
         for (const memberId of meta.memberIds) {
           if (socketsByMember.get(memberId) === ws) {
             socketsByMember.delete(memberId);
@@ -186,6 +187,7 @@ export function attachNodeHub(httpServer, { store, broadcast, logger = console }
     hasMember: (memberId) => socketsByMember.has(memberId),
     getOnlineNodes,
     close: () => {
+      closed = true;
       clearInterval(hb);
       for (const ws of wss.clients) try { ws.terminate(); } catch {}
       wss.close();

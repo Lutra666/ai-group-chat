@@ -476,9 +476,13 @@ export async function startServer(options = {}) {
     port: actualPort, app, httpServer, store, orchestrator, nodeHub,
     broadcast,
     close: () => new Promise((resolve) => {
+      for (const ws of clientWss.clients) { try { ws.terminate(); } catch {} }
       nodeHub.close();
       clientWss.close();
-      httpServer.close(() => { store.close(); resolve(); });
+      httpServer.close(() => {
+        setTimeout(() => { try { store.close(); } catch {} resolve(); }, 80);
+      });
+      httpServer.closeAllConnections?.();
     }),
   };
 }
