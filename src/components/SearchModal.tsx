@@ -99,6 +99,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
         document.getElementById('msg-' + primaryId) ||
         document.getElementById('msg-' + msg.id);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.dispatchEvent(new CustomEvent('nexus:flash-message', { detail: { id: (el || msg).id.replace(/^msg-/, '') } }));
     }, 350);
   };
 
