@@ -12,6 +12,7 @@ import { createSwarmManager } from './swarm.js';
 import { registerGuestRoutes } from './guest.js';
 import { registerMemoryRoutes } from './memory.js';
 import { registerBackupRoutes } from './backup.js';
+import { registerAgentKitRoutes } from './agent-kit.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
 import { detectLocalAgents, runCli } from './adapters/cli.js';
@@ -117,6 +118,7 @@ export async function startServer(options = {}) {
   registerGuestRoutes(app, { store, broadcast, orchestrator });
   registerMemoryRoutes(app, { store, broadcast });
   registerBackupRoutes(app, { store, broadcast });
+  registerAgentKitRoutes(app, { store, broadcast, port: options.port ?? Number(process.env.PORT || 8787) });
 
   app.post('/api/runs/:id/cancel', (req, res) => {
     if (typeof orchestrator.cancelRun !== 'function') return res.status(400).json({ ok: false, error: '当前运行不支持取消' });
@@ -396,6 +398,14 @@ export async function startServer(options = {}) {
   app.get('/api/agent/me', (req, res) => {
     const m = agentAuth(req, res); if (!m) return;
     res.json({ member: m, room: inviteSummary(store.getRoom(m.roomId)) });
+  });
+  app.get('/api/agent/members', (req, res) => {
+    const m = agentAuth(req, res); if (!m) return;
+    const publicMembers = store.listMembers(m.roomId).map((x) => ({
+      id: x.id, name: x.name, roleTitle: x.roleTitle, avatarColor: x.avatarColor,
+      source: x.source, status: x.status, capabilities: x.capabilities,
+    }));
+    res.json({ members: publicMembers });
   });
   app.post('/api/agent/messages', (req, res) => {
     const m = agentAuth(req, res); if (!m) return;
