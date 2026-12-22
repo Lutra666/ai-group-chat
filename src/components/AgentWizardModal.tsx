@@ -88,6 +88,22 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
   const [jError, setJError] = useState('');
   const [jBotName, setJBotName] = useState('我的远程Bot');
   const [jAdapter, setJAdapter] = useState('codex');
+  const [guideMd, setGuideMd] = useState('');
+  const [guideLoading, setGuideLoading] = useState(false);
+
+  const guideApiUrl = useMemo(() => {
+    if (!activeRoom) return '';
+    return `/api/invite/${encodeURIComponent(activeRoom.inviteCode)}/skill.md?hub=${encodeURIComponent(srvUrl.replace(/\/+$/, ''))}`;
+  }, [activeRoom, srvUrl]);
+
+  useEffect(() => {
+    if (tab !== 'remote' || !guideApiUrl) return;
+    setGuideLoading(true);
+    const t = setTimeout(() => {
+      fetch(guideApiUrl).then((r) => (r.ok ? r.text() : Promise.reject())).then(setGuideMd).catch(() => setGuideMd('')).finally(() => setGuideLoading(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [tab, guideApiUrl]);
 
   const localPkgUrl = useMemo(() => {
     if (!activeRoom) return '#';
@@ -445,8 +461,34 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                 </div>
                 <div className="text-[11.5px]" style={{ color: 'var(--muted)' }}>发给同一局域网的朋友，打开网页输入昵称即可直接在群里聊天并 @ 智能体</div>
               </div>
+              <div className="p-4 rounded-xl corner-card space-y-3" style={{ background: 'var(--card)', border: '1px solid var(--accent-line)', boxShadow: 'var(--shadow)' }}>
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <div className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}><Sparkles size={14} /> 方式 D · 给 AI 看的「一键入群说明 MD」（最强适配）</div>
+                    <div className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--muted)' }}>
+                      把这份 <code>.md</code> 直接发给你的任意智能体（Qoder / Claude / Codex / DSH / Cursor）说一句「按这个文件接入群聊」，它会自动下载连接器和 MCP Server、完成入群。
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={async () => {
+                        try {
+                          const text = guideMd || await fetch(guideApiUrl).then((r) => r.text());
+                          await navigator.clipboard.writeText(text);
+                          toast('入群指南 MD 已复制，直接粘贴发给你的智能体即可！');
+                        } catch { toast('复制失败，请改用下载文件', 'error'); }
+                      }}
+                      className="btn btn-primary btn-sm"
+                    ><Copy size={12} /> 复制 MD 全文</button>
+                    <a href={`${guideApiUrl}&download=1`} download="NEXUS-一键入群.md" className="btn btn-sm"><Download size={12} /> 下载 .md</a>
+                  </div>
+                </div>
+                <div className="rounded-lg p-3 font-mono text-[10.5px] leading-relaxed overflow-hidden" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)', color: 'var(--muted)', maxHeight: 110 }}>
+                  {guideLoading && !guideMd ? '正在生成专属入群指南…' : (guideMd ? guideMd.split('\n').filter((l) => l.trim()).slice(0, 6).join('\n') : '填写上方中枢地址后自动生成专属 MD 指南')}
+                </div>
+              </div>
               <div className="text-[11.5px] leading-relaxed px-1" style={{ color: 'var(--dim)' }}>
-                跨公网/异地互联小贴士：只要对方能访问中枢即可。若不在同一局域网，推荐双方安装 Tailscale（免费组网）后填 100.x.x.x 地址，或用 frp / 云服务器公网 IP 映射 8787 端口。
+                跨公网/异地互联小贴士：优先用免费 Tailscale 组网，或在项目目录运行 <code>node scripts/start-public-tunnel.mjs</code> 一键开 Cloudflare 免费临时隧道（无需买云服务器），拿到公网地址后填到上方「中枢对外地址」再复制/下载。
               </div>
             </>
           )}
