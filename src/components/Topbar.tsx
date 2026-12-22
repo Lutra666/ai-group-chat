@@ -1,12 +1,23 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crosshair, MessagesSquare, Plus, Radio, Wifi, WifiOff, Zap } from 'lucide-react';
+import { Check, Copy, Crosshair, Hexagon, MessagesSquare, Plus, Radio, Wifi, WifiOff } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import { THEMES, applyTheme, getInitialTheme } from '../theme';
+import type { ThemeId } from '../theme';
 
-export function Topbar({ onOpenWizard }: { onOpenWizard: (tab: string) => void }) {
+export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: string) => void; onOpenSwarm: () => void }) {
   const { activeRoom, connected, network, toast } = useStore();
   const [copied, setCopied] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(getInitialTheme());
+  const currentTheme = THEMES.find((t) => t.id === theme) || THEMES[0];
+
+  const pickTheme = (id: ThemeId) => {
+    setTheme(id);
+    applyTheme(id);
+    const t = THEMES.find((x) => x.id === id);
+    if (t) toast(`已切换主题：${t.name}`);
+  };
 
   const copy = (text: string, tag: string) => {
     navigator.clipboard?.writeText(text);
@@ -20,50 +31,49 @@ export function Topbar({ onOpenWizard }: { onOpenWizard: (tab: string) => void }
     setSwitching(true);
     try {
       await api.updateRoom(activeRoom.id, { mode });
-      toast(mode === 'focus' ? '已切换至「精准协作」：@成员名 或指派任务即可触发' : '已切换至「圆桌讨论」：在输入台上方设置议题开始多智能体轮转');
+      toast(mode === 'focus' ? '已切换至「精准协作」：@成员名 或指派任务即可触发' : '已切换至「圆桌讨论」：在频道内设置议题开始多智能体轮转');
     } catch (e: any) { toast(e.message, 'error'); }
     setSwitching(false);
   };
 
   return (
-    <header className="glass flex items-center justify-between px-4 gap-3" style={{ height: 60, borderRadius: 0, borderLeft: 0, borderRight: 0, borderTop: 0, flexShrink: 0 }}>
-      <div className="flex items-center gap-3 min-w-0" style={{ width: 268, flexShrink: 0 }}>
+    <header className="glass topbar-bar flex items-center justify-between px-5 gap-3" style={{ height: 66, borderRadius: 0, borderLeft: 0, borderRight: 0, borderTop: 0, flexShrink: 0 }}>
+      <div className="flex items-center gap-3 min-w-0" style={{ width: 248, flexShrink: 0 }}>
         <div style={{
-          width: 34, height: 34, borderRadius: 9, background: 'rgba(196,243,91,0.1)',
-          border: '1px solid rgba(196,243,91,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          boxShadow: '0 0 24px rgba(196,243,91,0.14)', flexShrink: 0,
+          width: 38, height: 38, borderRadius: 'var(--radius-sm)', background: 'var(--accent-soft)',
+          border: '1px solid var(--accent-line)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
         }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path d="M6 18V6l12 12V6" stroke="#C4F35B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="6" cy="6" r="2" fill="#C4F35B" /><circle cx="18" cy="18" r="2" fill="#C4F35B" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M6 18V6l12 12V6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="6" cy="6" r="2.2" fill="currentColor" /><circle cx="18" cy="18" r="2.2" fill="currentColor" />
           </svg>
         </div>
         <div className="leading-tight">
           <div className="flex items-baseline gap-2">
-            <span className="font-display text-lg font-bold tracking-widest">NEXUS</span>
-            <span className="font-mono text-[10px] px-1.5 rounded" style={{ color: 'var(--lime)', background: 'rgba(196,243,91,0.1)' }}>GRID</span>
+            <span className="font-display text-xl font-bold tracking-wider">NEXUS</span>
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded font-semibold" style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>蜂群</span>
           </div>
           <div className="text-[11px]" style={{ color: 'var(--dim)' }}>AI 群智中枢 · 多体协作网络</div>
         </div>
       </div>
 
-      <div className="flex items-center gap-4 flex-1 min-w-0">
-        <div className="hidden xl:block min-w-0">
+      <div className="flex items-center gap-4 flex-1 min-w-0 justify-center">
+        <div className="hidden xl:block min-w-0 mr-1">
           <div className="font-semibold text-sm truncate">{activeRoom?.name || '加载中…'}</div>
-          <div className="text-[11px] truncate" style={{ color: 'var(--dim)' }}>{activeRoom?.topic}</div>
+          <div className="text-[11px] truncate max-w-[230px]" style={{ color: 'var(--dim)' }}>{activeRoom?.topic}</div>
         </div>
-        <div className="flex items-center p-1 rounded-xl" style={{ background: 'rgba(7,9,14,0.7)', border: '1px solid var(--line)' }}>
+        <div className="flex items-center p-1 rounded-xl" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)' }}>
           <button
             onClick={() => switchMode('focus')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
-            style={activeRoom?.mode === 'focus' ? { background: 'rgba(196,243,91,0.14)', color: 'var(--lime)', boxShadow: 'inset 0 0 0 1px rgba(196,243,91,0.28)' } : { color: 'var(--muted)' }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
+            style={activeRoom?.mode === 'focus' ? { background: 'var(--card)', color: 'var(--accent)', boxShadow: 'var(--shadow)' } : { color: 'var(--muted)', background: 'transparent' }}
           >
             <Crosshair size={13} /> 精准协作
           </button>
           <button
             onClick={() => switchMode('roundtable')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
-            style={activeRoom?.mode === 'roundtable' ? { background: 'rgba(94,234,212,0.13)', color: 'var(--cyan)', boxShadow: 'inset 0 0 0 1px rgba(94,234,212,0.28)' } : { color: 'var(--muted)' }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
+            style={activeRoom?.mode === 'roundtable' ? { background: 'var(--card)', color: 'var(--accent)', boxShadow: 'var(--shadow)' } : { color: 'var(--muted)', background: 'transparent' }}
           >
             <MessagesSquare size={13} /> 圆桌讨论
           </button>
@@ -71,26 +81,31 @@ export function Topbar({ onOpenWizard }: { onOpenWizard: (tab: string) => void }
       </div>
 
       <div className="flex items-center gap-2.5 flex-shrink-0">
-        <div className="hidden lg:flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)', color: connected ? 'var(--lime)' : 'var(--rose)' }} title={connected ? '实时 WebSocket 链路正常' : '实时链路断开，正在重连'}>
-          {connected ? <Wifi size={12} /> : <WifiOff size={12} />}
-          <span className="font-mono">{connected ? 'LINK LIVE' : 'RECONNECT'}</span>
+        {/* Theme switcher */}
+        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-full" style={{ background: 'var(--input-bg)', border: '1px solid var(--line)' }} title="点击色球切换主题">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => pickTheme(t.id)}
+              className={`theme-swatch ${theme === t.id ? 'active' : ''}`}
+              style={{ background: t.swatch }}
+              title={`${t.name} — ${t.desc}`}
+              aria-label={`切换主题 ${t.name}`}
+            />
+          ))}
+          <span className="hidden 2xl:inline text-[11px] font-medium pl-1 pr-0.5" style={{ color: 'var(--muted)' }}>{currentTheme.name}</span>
         </div>
 
-        {network?.urls?.[0] && (
-          <button onClick={() => copy(network.urls[0], 'lan')} className="hidden 2xl:flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg surface-hover surface font-mono" title="复制局域网访问地址，同一网络下的朋友可直接打开">
-            {copied === 'lan' ? <Check size={12} color="var(--lime)" /> : <Copy size={11} color="var(--muted)" />}
-            {network.urls[0]}
-          </button>
-        )}
+        <div className="hidden xl:flex items-center gap-1.5 text-[10.5px] px-2 py-1.5 rounded-lg font-mono" style={{ color: connected ? 'var(--accent2)' : 'var(--danger)', background: 'var(--card)', border: '1px solid var(--line)' }} title="实时 WebSocket 链路状态">
+          {connected ? <Wifi size={12} /> : <WifiOff size={12} />}
+          <span>{connected ? 'LIVE' : '重连'}</span>
+        </div>
 
-        <button onClick={() => copy(activeRoom?.inviteCode || '', 'code')} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-mono text-xs" style={{ background: 'rgba(196,243,91,0.07)', border: '1px solid rgba(196,243,91,0.22)', color: 'var(--lime)' }} title="复制房间邀请码，凭此码跨机入群">
-          <Radio size={12} />
-          <span>{activeRoom?.inviteCode || '……'}</span>
-          {copied === 'code' ? <Check size={12} /> : <Copy size={11} opacity={0.7} />}
+        <button onClick={onOpenSwarm} className="btn" style={{ borderColor: 'var(--accent2-line)', background: 'var(--accent2-soft)', color: 'var(--accent2)', fontWeight: 700 }} title="释放多只智能体并行作战">
+          <Hexagon size={14} /> 蜂群
         </button>
-
-        <button onClick={() => onOpenWizard('remote')} className="btn hidden sm:inline-flex">
-          <Zap size={13} color="var(--cyan)" /> 邀请 / 下载
+        <button onClick={() => onOpenWizard('remote')} className="btn hidden md:inline-flex">
+          <Radio size={13} /> 邀请 / 下载
         </button>
         <button onClick={() => onOpenWizard('local')} className="btn btn-primary">
           <Plus size={14} /> 接入智能体

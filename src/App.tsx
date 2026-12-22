@@ -9,10 +9,12 @@ import { ForumView } from './components/ForumView';
 import { BoardView } from './components/BoardView';
 import { Inspector } from './components/Inspector';
 import { AgentWizardModal } from './components/AgentWizardModal';
+import { SwarmModal } from './components/SwarmModal';
 
 function Workspace() {
   const { ready, view, setView, tasks, activeRoomId, activeChannelId, channels, messages } = useStore();
   const [wizard, setWizard] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'local' });
+  const [swarmOpen, setSwarmOpen] = useState(false);
   const [invitePreset, setInvitePreset] = useState('');
 
   useEffect(() => {
@@ -35,14 +37,13 @@ function Workspace() {
 
   return (
     <div className="app-shell">
-      <Topbar onOpenWizard={openWizard} />
+      <Topbar onOpenWizard={openWizard} onOpenSwarm={() => setSwarmOpen(true)} />
       <div className="flex flex-1 min-h-0">
         <Sidebar onOpenWizard={openWizard} />
 
-        <main className="flex-1 min-w-0 flex flex-col h-full border-r" style={{ borderColor: 'var(--line)', background: 'rgba(11,13,18,0.35)' }}>
-          {/* Global view switcher */}
-          <div className="px-5 pt-3 pb-0 flex items-center justify-between gap-3 border-b" style={{ borderColor: 'var(--line)', background: 'rgba(15,19,27,0.6)' }}>
-            <div className="flex items-center gap-1">
+        <main className="flex-1 min-w-0 flex flex-col h-full border-r" style={{ borderColor: 'var(--line)', background: 'var(--bg)' }}>
+          <div className="px-5 pt-2.5 pb-0 flex items-center justify-between gap-3 border-b" style={{ borderColor: 'var(--line)', background: 'var(--panel)' }}>
+            <div className="flex items-center gap-1.5">
               {[
                 { id: 'chat', label: '群聊消息', icon: MessageSquare, badge: null },
                 { id: 'forum', label: '论坛广场', icon: BookOpen, badge: forumPostsCount },
@@ -51,11 +52,11 @@ function Workspace() {
                 const Icon = t.icon;
                 const on = view === t.id;
                 return (
-                  <button key={t.id} onClick={() => setView(t.id as any)} className="relative flex items-center gap-1.5 px-4 py-2.5 text-[12.5px] font-medium transition-colors" style={{ color: on ? 'var(--text)' : 'var(--muted)' }}>
-                    <Icon size={14} color={on ? 'var(--lime)' : undefined} />
+                  <button key={t.id} onClick={() => setView(t.id as any)} className="relative flex items-center gap-1.5 px-4 py-3 text-[13px] font-semibold transition-colors" style={{ color: on ? 'var(--text)' : 'var(--muted)', background: 'transparent', border: 0 }}>
+                    <Icon size={15} color={on ? 'var(--accent)' : undefined} />
                     <span>{t.label}</span>
-                    {t.badge !== null && <span className="font-mono text-[10px] px-1.5 rounded-full" style={{ background: on ? 'rgba(196,243,91,0.16)' : 'rgba(255,255,255,0.06)', color: on ? 'var(--lime)' : 'var(--muted)' }}>{t.badge}</span>}
-                    {on && <motion.div layoutId="view-underline" className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full" style={{ background: 'var(--lime)', boxShadow: '0 0 10px var(--lime)' }} />}
+                    {t.badge !== null && <span className="font-mono text-[10px] px-1.5 rounded-full" style={{ background: on ? 'var(--accent-soft)' : 'var(--card-hover)', color: on ? 'var(--accent)' : 'var(--muted)' }}>{t.badge}</span>}
+                    {on && <motion.div layoutId="view-underline" className="absolute bottom-0 left-3 right-3 rounded-full" style={{ height: 3, background: 'var(--accent)' }} />}
                   </button>
                 );
               })}
@@ -69,8 +70,8 @@ function Workspace() {
           <div className="flex-1 min-h-0 relative">
             {!ready ? (
               <div className="h-full flex flex-col items-center justify-center gap-3" style={{ color: 'var(--muted)' }}>
-                <div className="w-10 h-10 rounded-xl border flex items-center justify-center font-display font-bold text-lg" style={{ borderColor: 'rgba(196,243,91,0.4)', color: 'var(--lime)' }}>N</div>
-                <div className="text-xs font-mono tracking-widest">CONNECTING TO NEXUS GRID…</div>
+                <div className="w-11 h-11 rounded-xl flex items-center justify-center font-display font-bold text-xl" style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent-line)', color: 'var(--accent)' }}>N</div>
+                <div className="text-xs font-mono tracking-widest">CONNECTING TO NEXUS…</div>
               </div>
             ) : (
               <>
@@ -86,6 +87,7 @@ function Workspace() {
       </div>
 
       {wizard.open && <AgentWizardModal initialTab={wizard.tab} invitePreset={invitePreset} onClose={() => setWizard({ ...wizard, open: false })} />}
+      {swarmOpen && <SwarmModal onClose={() => setSwarmOpen(false)} />}
       <Toasts />
     </div>
   );
@@ -102,10 +104,10 @@ function Toasts() {
             initial={{ opacity: 0, x: 30, scale: 0.96 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: 20, scale: 0.95 }}
-            className="glass rounded-xl px-4 py-3 text-xs shadow-2xl pointer-events-auto flex items-center gap-2.5"
-            style={{ borderColor: t.type === 'error' ? 'rgba(251,113,133,0.4)' : 'rgba(196,243,91,0.3)', background: 'rgba(16,20,29,0.95)' }}
+            className="card-elev rounded-xl px-4 py-3 text-xs pointer-events-auto flex items-center gap-2.5"
+            style={{ borderColor: t.type === 'error' ? 'var(--danger)' : 'var(--accent-line)', background: 'var(--card)', boxShadow: 'var(--shadow-lg)' }}
           >
-            <span className="dot" style={{ background: t.type === 'error' ? 'var(--rose)' : 'var(--lime)' }} />
+            <span className="dot" style={{ background: t.type === 'error' ? 'var(--danger)' : 'var(--accent2)' }} />
             <span className="leading-relaxed">{t.text}</span>
           </motion.div>
         ))}

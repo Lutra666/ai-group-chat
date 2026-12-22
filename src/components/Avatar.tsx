@@ -1,28 +1,31 @@
 import React from 'react';
 import type { Member, MemberSource } from '../types';
 
-export function Avatar({ member, size = 34, name, color }: { member?: Member | null; size?: number; name?: string; color?: string }) {
+export function Avatar({ member, size = 36, name, color }: { member?: Member | null; size?: number; name?: string; color?: string }) {
   const n = member?.name || name || 'N';
-  const c = member?.avatarColor || color || '#C4F35B';
+  const c = member?.avatarColor || color || '#FF5A36';
   const isSystem = !member && name === 'SYS';
-  const initials = isSystem ? 'SYS' : (/[\u4e00-\u9fa5]/.test(n) ? n.slice(0, 2) : n.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'AI');
+  const cleanLatin = n.replace(/[^A-Za-z0-9]/g, '');
+  const initials = isSystem ? 'N' : (/[\u4e00-\u9fa5]/.test(n) ? n.replace(/^蜂群·/, '').slice(0, 2) : (cleanLatin.slice(0, 2).toUpperCase() || 'AI'));
   const st = member?.status || 'online';
   return (
     <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
       <div style={{
-        width: size, height: size, borderRadius: Math.max(7, size * 0.27),
-        background: isSystem ? 'rgba(255,255,255,0.05)' : `linear-gradient(145deg, ${c}26, ${c}0d)`,
-        border: `1px solid ${isSystem ? 'rgba(255,255,255,0.14)' : c + '48'}`,
+        width: size, height: size, borderRadius: 'var(--avatar-radius)',
+        background: isSystem ? 'var(--card-hover)' : `linear-gradient(140deg, ${c}42 0%, ${c}16 65%, ${c}2b 100%)`,
+        border: `1px solid ${isSystem ? 'var(--line-strong)' : c + '55'}`,
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.25)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        color: isSystem ? '#9AA3B2' : c, fontWeight: 700,
-        fontSize: Math.max(9, size * 0.34), letterSpacing: '0.03em',
-        fontFamily: isSystem || /^[A-Za-z0-9]+$/.test(initials) ? "'Bahnschrift', Consolas, sans-serif" : 'inherit',
+        color: isSystem ? 'var(--muted)' : c, fontWeight: 800,
+        fontSize: Math.max(10, size * 0.34), letterSpacing: '0.02em',
+        fontFamily: isSystem || /^[A-Za-z0-9]+$/.test(initials) ? 'var(--font-display)' : 'inherit',
         position: 'relative', overflow: 'hidden',
       }}>
+        <span style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '42%', background: 'linear-gradient(180deg, rgba(255,255,255,0.16), transparent)' }} />
         <span style={{ position: 'relative', zIndex: 1 }}>{initials}</span>
       </div>
       {member && st !== 'offline' && (
-        <span className={`dot ${st === 'busy' ? 'dot-busy' : 'dot-online'}`} style={{ position: 'absolute', right: -2, bottom: -2, border: '2px solid #121620', width: 9, height: 9 }} />
+        <span className={`dot ${st === 'busy' ? 'dot-busy' : 'dot-online'}`} style={{ position: 'absolute', right: -1, bottom: -1, border: '2.5px solid var(--card)', width: Math.max(9, size * 0.27), height: Math.max(9, size * 0.27), borderRadius: 99 }} />
       )}
     </div>
   );
