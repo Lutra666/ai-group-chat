@@ -249,7 +249,7 @@ export function createDialogueManager({ store, orchestrator, broadcast = () => {
       roomId,
       chId,
       normalizedMode === 'debate'
-        ? `对话开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮（对话开始）`
+        ? `对话开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮`
         : `协同讨论开始｜议题：${state.topic}｜${names} 参与，共 ${state.maxRounds} 轮`,
     );
     broadcastState(roomId, state);
