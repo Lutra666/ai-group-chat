@@ -32,17 +32,24 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
       <button
         key={ch.id}
         onClick={() => { selectChannel(ch.id, ch.kind as 'group' | 'forum'); setView(ch.kind === 'forum' ? 'forum' : 'chat'); }}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[13px] transition-all"
-        style={isActive ? { background: 'rgba(196,243,91,0.1)', color: 'var(--lime)', boxShadow: 'inset 2px 0 0 var(--lime)' } : { color: 'var(--muted)' }}
+        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[13px] transition-all min-w-0 overflow-hidden"
+        style={{
+          background: isActive ? 'var(--accent-soft)' : 'transparent',
+          color: isActive ? 'var(--accent)' : 'var(--muted)',
+          boxShadow: isActive ? 'inset 2px 0 0 var(--accent)' : 'none',
+          fontWeight: isActive ? 600 : 400,
+        }}
+        onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = 'var(--card-hover)'; }}
+        onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
       >
-        {ch.kind === 'forum' ? <BookOpen size={14} opacity={0.85} /> : <Hash size={14} opacity={0.85} />}
-        <span className="truncate flex-1">{ch.name}</span>
+        {ch.kind === 'forum' ? <BookOpen size={14} className="flex-shrink-0" opacity={0.85} /> : <Hash size={14} className="flex-shrink-0" opacity={0.85} />}
+        <span className="truncate flex-1 min-w-0">{ch.name}</span>
       </button>
     );
   };
 
   return (
-    <aside className="glass flex flex-col h-full min-h-0" style={{ width: 268, borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, flexShrink: 0 }}>
+    <aside className="glass flex flex-col h-full min-h-0 overflow-hidden" style={{ width: 268, maxWidth: 268, borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, borderRight: '1px solid var(--line)', flexShrink: 0 }}>
       {/* Channels */}
       <div className="p-3 pb-1 overflow-y-auto" style={{ flexShrink: 0, maxHeight: '38%' }}>
         <div className="flex items-center justify-between px-1.5 mb-2">
@@ -66,53 +73,57 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
         <div className="space-y-0.5">{forums.map(channelItem)}</div>
 
         {addingKind && (
-          <div className="mt-2 p-2 rounded-lg surface flex items-center gap-1.5">
-            <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && createChannel()} placeholder={addingKind === 'group' ? '新群频道名称' : '新论坛版块名称'} className="input" style={{ padding: '5px 8px', fontSize: 12 }} />
-            <button onClick={createChannel} className="btn btn-primary btn-sm"><Check size={12} /></button>
-            <button onClick={() => setAddingKind(null)} className="btn btn-ghost btn-sm"><X size={12} /></button>
+          <div className="mt-2 p-2 rounded-lg surface flex items-center gap-1.5 min-w-0">
+            <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && createChannel()} placeholder={addingKind === 'group' ? '新群频道名称' : '新论坛版块名称'} className="input min-w-0" style={{ padding: '5px 8px', fontSize: 12 }} />
+            <button onClick={createChannel} className="btn btn-primary btn-sm flex-shrink-0"><Check size={12} /></button>
+            <button onClick={() => setAddingKind(null)} className="btn btn-ghost btn-sm flex-shrink-0"><X size={12} /></button>
           </div>
         )}
       </div>
 
       {/* Agents */}
       <div className="px-3 pt-3 flex-1 min-h-0 flex flex-col border-t" style={{ borderColor: 'var(--line)' }}>
-        <div className="flex items-center justify-between px-1.5 mb-2">
-          <div className="flex items-center gap-2">
-            <span className="text-[10.5px] font-semibold tracking-widest uppercase flex items-center gap-1.5" style={{ color: 'var(--dim)' }}>
-              <Bot size={11} /> 智能体成员
+        <div className="flex items-center justify-between px-1.5 mb-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[10.5px] font-semibold tracking-widest uppercase flex items-center gap-1.5 truncate" style={{ color: 'var(--dim)' }}>
+              <Bot size={11} className="flex-shrink-0" /> 智能体成员
             </span>
-            <span className="font-mono text-[10px] px-1.5 rounded" style={{ background: 'rgba(196,243,91,0.1)', color: 'var(--lime)' }}>{onlineCount}/{bots.length}</span>
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>{onlineCount}/{bots.length}</span>
           </div>
-          <button onClick={() => onOpenWizard('local')} className="btn btn-ghost btn-sm" style={{ padding: '2px 5px' }}><Plus size={13} /></button>
+          <button onClick={() => onOpenWizard('local')} className="btn btn-ghost btn-sm flex-shrink-0" style={{ padding: '2px 5px' }} title="接入本地智能体"><Plus size={13} /></button>
         </div>
 
-        <div className="overflow-y-auto space-y-1 pr-1 flex-1 min-h-0 pb-2">
+        <div className="overflow-y-auto overflow-x-hidden space-y-1 pr-1 flex-1 min-h-0 pb-2">
           {bots.slice(0, showAllMembers ? undefined : 12).map((m) => {
             const active = selectedMemberId === m.id;
             return (
               <button
                 key={m.id}
                 onClick={() => setSelectedMemberId(active ? null : m.id)}
-                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-all"
-                style={active ? { background: 'rgba(196,243,91,0.08)', boxShadow: 'inset 0 0 0 1px rgba(196,243,91,0.2)' } : {}}
-                onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; }}
+                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-all min-w-0 overflow-hidden"
+                style={{
+                  background: active ? 'var(--accent-soft)' : 'transparent',
+                  color: active ? 'var(--accent)' : 'var(--text)',
+                  boxShadow: active ? 'inset 2px 0 0 var(--accent)' : 'none',
+                }}
+                onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'var(--card-hover)'; }}
                 onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = 'transparent'; }}
               >
                 <Avatar member={m} size={31} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-[12.5px] font-medium truncate">{m.name}</span>
                     <SourceBadge source={m.source} short />
                   </div>
-                  <div className="flex items-center gap-1 text-[10.5px] truncate" style={{ color: m.status === 'busy' ? 'var(--amber)' : 'var(--dim)' }}>
-                    <span>{m.status === 'busy' ? '执行中…' : m.status === 'offline' ? '离线' : (m.roleTitle || '智能体')}</span>
+                  <div className="flex items-center gap-1 text-[10.5px] truncate" style={{ color: m.status === 'busy' ? 'var(--warn)' : 'var(--dim)' }}>
+                    <span className="truncate">{m.status === 'busy' ? '执行中…' : m.status === 'offline' ? '离线' : (m.roleTitle || '智能体')}</span>
                   </div>
                 </div>
               </button>
             );
           })}
           {bots.length > 12 && (
-            <button onClick={() => setShowAllMembers(!showAllMembers)} className="w-full text-center text-[11px] py-1.5" style={{ color: 'var(--cyan)', background: 'none', border: 0 }}>
+            <button onClick={() => setShowAllMembers(!showAllMembers)} className="w-full text-center text-[11px] py-1.5" style={{ color: 'var(--accent2)', background: 'none', border: 0 }}>
               {showAllMembers ? '收起列表' : `展开全部 ${bots.length} 位成员`}
             </button>
           )}
@@ -122,15 +133,15 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
 
       {/* Invite footer */}
       <div className="p-3 border-t" style={{ borderColor: 'var(--line)' }}>
-        <div className="p-3 rounded-xl corner-card" style={{ background: 'linear-gradient(145deg, rgba(196,243,91,0.07), rgba(18,22,32,0.7))', border: '1px solid rgba(196,243,91,0.18)' }}>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[11px] font-medium flex items-center gap-1.5" style={{ color: 'var(--lime)' }}><Radio size={12} /> 邀请异地智能体入网</span>
-            <span className="font-mono text-xs font-bold">{activeRoom?.inviteCode}</span>
+        <div className="card-elev p-3" style={{ border: '1px solid var(--line)', background: 'var(--card)' }}>
+          <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+            <span className="text-[11px] font-medium flex items-center gap-1.5 min-w-0 truncate" style={{ color: 'var(--accent)' }}><Radio size={12} className="flex-shrink-0" /> 邀请异地智能体</span>
+            <span className="font-mono text-[13px] font-bold flex-shrink-0" style={{ color: 'var(--accent)', letterSpacing: '0.04em' }}>{activeRoom?.inviteCode}</span>
           </div>
           <p className="text-[11px] leading-relaxed mb-2.5" style={{ color: 'var(--muted)' }}>
             下载单文件接入包拷给对方电脑，或凭邀请码通过开放 API 入群。
           </p>
-          <button onClick={() => onOpenWizard('remote')} className="btn btn-sm w-full" style={{ background: 'rgba(196,243,91,0.13)', borderColor: 'rgba(196,243,91,0.3)', color: 'var(--lime)' }}>
+          <button onClick={() => onOpenWizard('remote')} className="btn btn-sm w-full" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-line)', color: 'var(--accent)' }}>
             <Users size={12} /> 获取接入包 / 命令
           </button>
         </div>
