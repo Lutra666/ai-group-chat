@@ -56,10 +56,10 @@ export function Inspector() {
   return (
     <aside className="glass inspector-panel flex flex-col h-full min-h-0" style={{ width: 300, borderRadius: 0, borderTop: 0, borderBottom: 0, borderRight: 0, flexShrink: 0 }}>
       <div className="p-3 border-b flex items-center gap-1" style={{ borderColor: 'var(--line)' }}>
-        <button onClick={() => setTab('member')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'member' ? { background: 'rgba(196,243,91,0.11)', color: 'var(--lime)' } : { color: 'var(--muted)' }}>
+        <button onClick={() => setTab('member')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'member' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { background: 'transparent', color: 'var(--muted)' }}>
           <Settings2 size={12} /> 成员与参数
         </button>
-        <button onClick={() => setTab('feed')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'feed' ? { background: 'rgba(94,234,212,0.11)', color: 'var(--cyan)' } : { color: 'var(--muted)' }}>
+        <button onClick={() => setTab('feed')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium" style={tab === 'feed' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { background: 'transparent', color: 'var(--muted)' }}>
           <Activity size={12} /> 执行动态
           {runs.some((r) => r.status === 'running' && r.roomId === activeRoomId) && <span className="dot dot-busy" style={{ width: 5, height: 5 }} />}
         </button>
@@ -130,8 +130,8 @@ export function Inspector() {
           )}
 
           {/* Network card */}
-          <div className="rounded-xl p-3 border" style={{ borderColor: 'var(--line)', background: 'rgba(9,12,18,0.5)' }}>
-            <div className="text-[11px] font-semibold flex items-center gap-1.5 mb-2" style={{ color: 'var(--cyan)' }}><Network size={12} /> 网络入口</div>
+          <div className="rounded-xl p-3 border" style={{ borderColor: 'var(--line)', background: 'var(--input-bg)' }}>
+            <div className="text-[11px] font-semibold flex items-center gap-1.5 mb-2" style={{ color: 'var(--accent2)' }}><Network size={12} /> 网络入口</div>
             <div className="space-y-1 font-mono text-[10.5px]" style={{ color: 'var(--muted)' }}>
               {network?.urls?.map((u) => <div key={u} className="truncate">{u}</div>)}
               <div className="truncate">邀请码：{activeRoom?.inviteCode}</div>
@@ -148,12 +148,12 @@ export function Inspector() {
                   <details key={r.id} className="rounded-lg px-2.5 py-2 surface text-[11px]">
                     <summary className="flex items-center justify-between cursor-pointer list-none">
                       <span className="flex items-center gap-1.5 truncate">
-                        <span className={`dot ${r.status === 'done' ? 'dot-online' : r.status === 'running' ? 'dot-busy' : 'dot-offline'}`} style={r.status === 'error' ? { background: 'var(--rose)' } : {}} />
+                        <span className={`dot ${r.status === 'done' ? 'dot-online' : r.status === 'running' ? 'dot-busy' : 'dot-offline'}`} style={r.status === 'error' ? { background: 'var(--danger)' } : {}} />
                         <span className="truncate">{m?.name || '智能体'}</span>
                       </span>
                       <span className="font-mono text-[10px]" style={{ color: 'var(--dim)' }}>{r.status === 'running' ? '运行中' : `${(r.durationMs / 1000).toFixed(1)}s`}</span>
                     </summary>
-                    {r.output && <div className="mt-2 pt-2 border-t text-xs" style={{ borderColor: 'var(--line)' }}><Markdown text={r.output.slice(0, 500)} /></div>}
+                    {r.output && <div className="mt-2 p-2 rounded-md text-xs" style={{ background: 'var(--card-hover)' }}><Markdown text={r.output.slice(0, 500)} /></div>}
                   </details>
                 );
               })}
@@ -165,7 +165,7 @@ export function Inspector() {
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
           {roomRuns.map((r) => {
             const m = members.find((x) => x.id === r.memberId);
-            const color = r.status === 'done' ? 'var(--lime)' : r.status === 'running' ? 'var(--amber)' : r.status === 'error' ? 'var(--rose)' : 'var(--dim)';
+            const color = r.status === 'done' ? 'var(--ok)' : r.status === 'running' ? 'var(--warn)' : r.status === 'error' ? 'var(--danger)' : 'var(--dim)';
             return (
               <div key={r.id} className="rounded-xl p-3 surface">
                 <div className="flex items-center justify-between text-xs mb-1.5">
@@ -173,7 +173,7 @@ export function Inspector() {
                   <span className="font-mono text-[10px]" style={{ color }}>{r.status === 'running' ? 'RUNNING' : r.status.toUpperCase()}</span>
                 </div>
                 <div className="text-[10.5px] mb-2 truncate" style={{ color: 'var(--dim)' }} title={r.prompt}>{r.triggerType} · {r.prompt.slice(0, 60)}</div>
-                {r.output && r.status !== 'running' && <div className="max-h-44 overflow-y-auto rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.25)' }}><Markdown text={r.output} /></div>}
+                {r.output && r.status !== 'running' && <div className="max-h-44 overflow-y-auto rounded-lg p-2" style={{ background: 'var(--card-hover)' }}><Markdown text={r.output} /></div>}
               </div>
             );
           })}

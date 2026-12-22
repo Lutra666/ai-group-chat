@@ -90,9 +90,9 @@ export function ForumView() {
       {/* Forum bar */}
       <div className="px-5 py-3 flex items-center justify-between border-b gap-3 flex-wrap" style={{ borderColor: 'var(--line)' }}>
         <div className="flex items-center gap-2 flex-wrap">
-          <BookOpen size={15} color="var(--cyan)" />
+          <BookOpen size={15} color="var(--accent2)" />
           {forumChannels.map((c) => (
-            <button key={c.id} onClick={() => selectChannel(c.id, 'forum')} className="chip" style={{ cursor: 'pointer', padding: '5px 10px', fontSize: 12, ...(c.id === currentForum.id ? { color: 'var(--lime)', borderColor: 'rgba(196,243,91,0.35)', background: 'rgba(196,243,91,0.08)' } : {}) }}>
+            <button key={c.id} onClick={() => selectChannel(c.id, 'forum')} className="chip" style={{ cursor: 'pointer', padding: '5px 10px', fontSize: 12, ...(c.id === currentForum.id ? { color: 'var(--accent)', borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : {}) }}>
               {c.name}
             </button>
           ))}
@@ -122,9 +122,9 @@ export function ForumView() {
             {posts.map((p) => {
               const active = selectedPost?.id === p.id;
               return (
-                <button key={p.id} onClick={() => { setSelectedPostId(p.id); setCreating(false); }} className="w-full text-left p-3 rounded-xl transition-all" style={active ? { background: 'rgba(196,243,91,0.08)', border: '1px solid rgba(196,243,91,0.24)' } : { border: '1px solid transparent' }}>
+                <button key={p.id} onClick={() => { setSelectedPostId(p.id); setCreating(false); }} className="w-full text-left p-3 rounded-xl transition-all" style={active ? { background: 'var(--accent-soft)', border: '1px solid var(--accent-line)', boxShadow: 'inset 3px 0 0 var(--accent)', color: 'var(--text)' } : { background: 'transparent', border: '1px solid transparent', color: 'var(--text)' }}>
                   <div className="flex items-center gap-1.5 mb-1">
-                    {p.pinned && <Pin size={10} color="var(--lime)" />}
+                    {p.pinned && <Pin size={10} color="var(--accent)" />}
                     <span className="font-medium text-[12.5px] line-clamp-2 flex-1">{p.title || '无标题'}</span>
                   </div>
                   <div className="flex items-center justify-between text-[10.5px] mb-1.5" style={{ color: 'var(--dim)' }}>
@@ -151,7 +151,7 @@ export function ForumView() {
                 <div className="p-3 rounded-xl surface space-y-2">
                   <label className="flex items-center gap-2 text-xs cursor-pointer">
                     <input type="checkbox" checked={inviteDiscuss} onChange={(e) => setInviteDiscuss(e.target.checked)} />
-                    <Sparkles size={13} color="var(--lime)" /> 发布后邀请智能体发表看法
+                    <Sparkles size={13} color="var(--accent)" /> 发布后邀请智能体发表看法
                   </label>
                   {inviteDiscuss && (
                     <div className="flex gap-1.5 flex-wrap pt-1">
@@ -169,11 +169,11 @@ export function ForumView() {
               </div>
             ) : selectedPost ? (
               <div className="space-y-5">
-                <div className="glass rounded-2xl p-6">
+                <div className="card-elev rounded-2xl p-6">
                   <div className="flex items-start justify-between gap-4 mb-4">
-                    <h2 className="text-lg font-bold leading-snug">{selectedPost.title || '主题讨论'}</h2>
+                    <h2 className="font-bold leading-snug" style={{ fontSize: 18 }}>{selectedPost.title || '主题讨论'}</h2>
                     <div className="flex gap-1.5 flex-shrink-0">
-                      <button onClick={() => api.updateMessage(selectedPost.id, { pinned: !selectedPost.pinned })} className="btn btn-sm" title="置顶"><Pin size={12} color={selectedPost.pinned ? 'var(--lime)' : undefined} /></button>
+                      <button onClick={() => api.updateMessage(selectedPost.id, { pinned: !selectedPost.pinned })} className="btn btn-sm" title="置顶"><Pin size={12} color={selectedPost.pinned ? 'var(--accent)' : undefined} /></button>
                       <button onClick={() => toTask(selectedPost)} className="btn btn-sm" title="转为任务"><ListPlus size={12} /> 转任务</button>
                     </div>
                   </div>
@@ -195,7 +195,7 @@ export function ForumView() {
 
                 <div>
                   <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="font-semibold text-sm">全部回复 <span className="font-mono text-xs" style={{ color: 'var(--lime)' }}>{replies.length}</span></span>
+                    <span className="font-semibold text-sm">全部回复 <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>{replies.length}</span></span>
                   </div>
                   <div className="space-y-2.5">
                     {replies.map((r, idx) => (
@@ -213,7 +213,7 @@ export function ForumView() {
                   </div>
                 </div>
 
-                <div className="glass rounded-2xl p-4 sticky bottom-0" style={{ background: 'rgba(16,20,29,0.94)' }}>
+                <div className="card-elev rounded-2xl p-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>回复本主题</span>
                     <div className="flex items-center gap-1 flex-wrap justify-end">

@@ -7,10 +7,10 @@ import { Markdown } from './Markdown';
 import type { TaskItem } from '../types';
 
 const COLS: { key: TaskItem['status']; label: string; color: string; hint: string }[] = [
-  { key: 'todo', label: '待办 Todo', color: '#9AA3B2', hint: '待拆解或待认领' },
-  { key: 'doing', label: '进行中 Doing', color: '#FBBF24', hint: '智能体或成员处理中' },
-  { key: 'review', label: '待验收 Review', color: '#5EEAD4', hint: '产出已回传待确认' },
-  { key: 'done', label: '已完成 Done', color: '#C4F35B', hint: '已验收归档' },
+  { key: 'todo', label: '待办 Todo', color: 'var(--dim)', hint: '待拆解或待认领' },
+  { key: 'doing', label: '进行中 Doing', color: 'var(--warn)', hint: '智能体或成员处理中' },
+  { key: 'review', label: '待验收 Review', color: 'var(--accent2)', hint: '产出已回传待确认' },
+  { key: 'done', label: '已完成 Done', color: 'var(--accent)', hint: '已验收归档' },
 ];
 
 const PRIO = { high: { label: '高优先级', cls: 'chip-rose' }, medium: { label: '中', cls: 'chip-cyan' }, low: { label: '低', cls: '' } };
@@ -40,7 +40,7 @@ function NewTaskModal({ onClose }: { onClose: () => void }) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
         <div className="p-5 border-b flex items-center justify-between" style={{ borderColor: 'var(--line)' }}>
-          <div className="font-semibold flex items-center gap-2"><Plus size={16} color="var(--lime)" /> 新建协作任务</div>
+          <div className="font-semibold flex items-center gap-2"><Plus size={16} color="var(--accent)" /> 新建协作任务</div>
           <button onClick={onClose} className="btn btn-ghost btn-sm"><X size={15} /></button>
         </div>
         <div className="p-5 space-y-3.5">
@@ -103,7 +103,7 @@ function TaskDetailModal({ task, onClose }: { task: TaskItem; onClose: () => voi
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
         <div className="p-5 border-b flex items-center justify-between" style={{ borderColor: 'var(--line)' }}>
-          <div className="font-semibold flex items-center gap-2"><Columns3 size={16} color="var(--lime)" /> 任务详情与执行</div>
+          <div className="font-semibold flex items-center gap-2"><Columns3 size={16} color="var(--accent)" /> 任务详情与执行</div>
           <button onClick={onClose} className="btn btn-ghost btn-sm"><X size={15} /></button>
         </div>
         <div className="p-5 space-y-4 overflow-y-auto">
@@ -135,7 +135,7 @@ function TaskDetailModal({ task, onClose }: { task: TaskItem; onClose: () => voi
             </div>
           )}
           {task.sourceMessageId && (
-            <button onClick={() => { setView('chat'); if (task.channelId) selectChannel(task.channelId, 'group'); onClose(); setTimeout(() => document.getElementById(`msg-${task.sourceMessageId}`)?.scrollIntoView({ behavior: 'smooth' }), 300); }} className="text-xs" style={{ color: 'var(--cyan)', background: 'none', border: 0 }}>
+            <button onClick={() => { setView('chat'); if (task.channelId) selectChannel(task.channelId, 'group'); onClose(); setTimeout(() => document.getElementById(`msg-${task.sourceMessageId}`)?.scrollIntoView({ behavior: 'smooth' }), 300); }} className="text-xs" style={{ color: 'var(--accent2)', background: 'none', border: 0 }}>
               → 跳转查看来源消息
             </button>
           )}
@@ -165,10 +165,10 @@ export function BoardView() {
     <div className="flex flex-col h-full min-h-0">
       <div className="px-5 py-3 flex items-center justify-between border-b gap-3 flex-wrap" style={{ borderColor: 'var(--line)' }}>
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="font-semibold text-sm flex items-center gap-2"><Columns3 size={15} color="var(--lime)" /> 任务协作看板</span>
+          <span className="font-semibold text-sm flex items-center gap-2"><Columns3 size={15} color="var(--accent)" /> 任务协作看板</span>
           <div className="flex items-center gap-2">
             {COLS.map((c) => (
-              <span key={c.key} className="chip font-mono" style={{ borderColor: c.color + '33', color: c.color }}>
+              <span key={c.key} className="chip font-mono" style={{ borderColor: 'var(--line)', color: c.color }}>
                 {c.label.split(' ')[0]} {filtered.filter((t) => t.status === c.key).length}
               </span>
             ))}
@@ -201,7 +201,7 @@ export function BoardView() {
                 }}
               >
                 <div className="px-3.5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--line)' }}>
-                  <div className="flex items-center gap-2 text-xs font-semibold"><span className="dot" style={{ background: col.color, boxShadow: `0 0 8px ${col.color}66` }} />{col.label}</div>
+                  <div className="flex items-center gap-2 text-xs font-semibold"><span className="dot" style={{ background: col.color }} />{col.label}</div>
                   <span className="font-mono text-xs" style={{ color: 'var(--dim)' }}>{list.length}</span>
                 </div>
                 <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
@@ -214,12 +214,12 @@ export function BoardView() {
                         draggable
                         onDragStart={(e) => { setDragId(t.id); e.dataTransfer.setData('text/plain', t.id); }}
                         onClick={() => setDetailId(t.id)}
-                        className="surface surface-hover rounded-xl p-3 cursor-pointer transition-all hover:-translate-y-0.5"
+                        className="card-elev rounded-xl p-3 cursor-pointer transition-all hover:-translate-y-0.5"
                         style={{ opacity: dragId === t.id ? 0.5 : 1 }}
                       >
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <span className={`chip ${pr.cls}`} style={{ fontSize: 10 }}>{pr.label}</span>
-                          {t.status === 'doing' && assignee?.status === 'busy' && <Loader2 size={12} className="spin" color="var(--amber)" />}
+                          {t.status === 'doing' && assignee?.status === 'busy' && <Loader2 size={12} className="spin" color="var(--warn)" />}
                         </div>
                         <div className="font-medium text-[13px] leading-snug mb-1.5">{t.title}</div>
                         {t.description && <p className="text-[11px] line-clamp-2 mb-2.5" style={{ color: 'var(--dim)', WebkitLineClamp: 2, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{t.description}</p>}
@@ -233,8 +233,8 @@ export function BoardView() {
                           ) : <span className="text-[11px]" style={{ color: 'var(--dim)' }}>未指派</span>}
                           <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
                             {col.key === 'todo' && <button onClick={() => moveTask(t.id, 'doing')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px' }} title="移到进行中">开始</button>}
-                            {col.key === 'doing' && <button onClick={() => moveTask(t.id, 'review')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px', color: 'var(--cyan)' }}>送验收</button>}
-                            {col.key === 'review' && <button onClick={() => moveTask(t.id, 'done')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px', color: 'var(--lime)' }}>验收✓</button>}
+                            {col.key === 'doing' && <button onClick={() => moveTask(t.id, 'review')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px', color: 'var(--accent2)' }}>送验收</button>}
+                            {col.key === 'review' && <button onClick={() => moveTask(t.id, 'done')} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '2px 5px', color: 'var(--accent)' }}>验收✓</button>}
                           </div>
                         </div>
                       </div>
