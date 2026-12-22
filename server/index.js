@@ -14,6 +14,9 @@ import { registerMemoryRoutes } from './memory.js';
 import { registerBackupRoutes } from './backup.js';
 import { registerAgentKitRoutes } from './agent-kit.js';
 import { createDialogueManager } from './dialogue.js';
+import { createQoderAuthManager } from './qoderAuth.js';
+import { createRagContext } from './memory-rag.js';
+import { createToolGateway } from './toolGateway.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
 import { detectLocalAgents, runCli } from './adapters/cli.js';
@@ -166,7 +169,14 @@ export async function startServer(options = {}) {
     },
   };
 
-  const orchestrator = createOrchestrator({ store, broadcast, externalRunner });
+  const qoderAuth = createQoderAuthManager();
+  const ragContext = createRagContext({ store });
+  const toolGateway = createToolGateway({ store, broadcast });
+  const orchestrator = createOrchestrator({
+    store, broadcast, externalRunner,
+    getExtraContext: (roomId, promptText) => ragContext.getExtraPromptBlock(roomId, promptText),
+    toolGateway,
+  });
   const swarmManager = createSwarmManager({ store, orchestrator, broadcast });
   const dialogueManager = createDialogueManager({ store, orchestrator, broadcast });
 
@@ -218,6 +228,32 @@ export async function startServer(options = {}) {
 
   app.get('/api/health', (req, res) => res.json({ ok: true, name: 'NEXUS', time: now() }));
 
+  app.post('/api/qoder/login/start', adminGuard, (req, res) => {
+    try { res.json({ ok: true, state: qoderAuth.startLogin({}) }); }
+    catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+  });
+  app.get('/api/qoder/login/status', adminGuard, (req, res) => {
+    res.json({ ok: true, state: qoderAuth.getStatus() });
+  });
+  app.post('/api/qoder/login/cancel', adminGuard, (req, res) => {
+    res.json({ ok: true, state: qoderAuth.cancel() });
+  });
+
+  app.get('/api/rooms/:id/tools', (req, res) => {
+    res.json({ ok: true, settings: toolGateway.getSettings(req.params.id) });
+  });
+  app.put('/api/rooms/:id/tools', adminGuard, (req, res) => {
+    res.json({ ok: true, settings: toolGateway.updateSettings(req.params.id, req.body || {}) });
+  });
+  app.post('/api/tool-calls/approve', adminGuard, async (req, res) => {
+    const result = await toolGateway.approve(String((req.body || {}).requestId || ''));
+    res.status(result.ok ? 200 : 404).json(result);
+  });
+  app.post('/api/tool-calls/reject', adminGuard, async (req, res) => {
+    const result = await toolGateway.reject(String((req.body || {}).requestId || ''));
+    res.status(result.ok ? 200 : 404).json(result);
+  });
+
   app.get('/api/network', (req, res) => {
     const actualPort = httpServer.address()?.port || port;
     const net = getLanAddresses(actualPort);
@@ -250,8 +286,8 @@ export async function startServer(options = {}) {
   app.post('/api/rooms', adminGuard, (req, res) => {
     const b = req.body || {};
     const room = store.createRoom(b);
-    const ch1 = store.createChannel({ roomId: room.id, kind: 'group', name: '作战大厅' });
-    const ch2 = store.createChannel({ roomId: room.id, kind: 'forum', name: '讨论广场' });
+    const ch1 = store.createChannel({ roomId: room.id, kind: 'group', name: '综合讨论' });
+    const ch2 = store.createChannel({ roomId: room.id, kind: 'forum', name: '专题讨论' });
     for (const ch of [ch1, ch2]) broadcast('channel.created', { channel: ch });
     humanFor(room.id);
     broadcast('room.updated', { room, created: true });
@@ -657,6 +693,7 @@ export async function startServer(options = {}) {
     port: actualPort, app, httpServer, store, orchestrator, nodeHub, adminToken,
     broadcast,
     close: () => new Promise((resolve) => {
+      try { qoderAuth.dispose(); } catch {}
       for (const abortPoll of [...activePollAborts]) { try { abortPoll(); } catch {} }
       activePollAborts.clear();
       for (const entry of [...bridgeResolvers.values()]) {
@@ -682,7 +719,7 @@ export async function startServer(options = {}) {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isMain) {
   const port = Number(process.env.PORT || 8787);
-  startServer({ port, host: '0.0.0.0' }).then((srv) => {
+  startServer({ port, host: process.env.HOST || '0.0.0.0' }).then((srv) => {
     const net = getLanAddresses(srv.port);
     console.log(`\n  ╔══════════════════════════════════════════════════════╗`);
     console.log(`  ║   NEXUS 群智中枢已启动                               ║`);

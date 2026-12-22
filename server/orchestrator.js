@@ -42,7 +42,7 @@ export function shouldTriggerFocus(member, message, opts = {}) {
   return nameRe.test(message.content) && !allRe.test(message.content);
 }
 
-export function createOrchestrator({ store, broadcast, externalRunner, invoke = invokeAgent, logger = console }) {
+export function createOrchestrator({ store, broadcast, externalRunner, invoke = invokeAgent, logger = console, getExtraContext, toolGateway }) {
   let activeCount = 0;
   const MAX_GLOBAL = 4;
   const waiters = [];
@@ -137,9 +137,13 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     }
     const history = roomHistory(room.id, placeholder?.id, channelId)
       .map((h) => ({ ...h, isSelf: h.authorMemberId === member.id }));
+    let ragExtra = '';
+    if (getExtraContext) {
+      try { ragExtra = (await Promise.resolve(getExtraContext(member.roomId, prompt))) || ''; } catch {}
+    }
     const context = {
       room, history, channelId, runId: run.id, signal: controller.signal,
-      memoryText: formatMemoryPrompt(getRoomMemory(store, member.roomId)),
+      memoryText: [formatMemoryPrompt(getRoomMemory(store, member.roomId)), ragExtra].filter(Boolean).join('\n'),
       taskText, directive,
     };
     const started = Date.now();
@@ -199,10 +203,19 @@ export function createOrchestrator({ store, broadcast, externalRunner, invoke = 
     });
     controllers.delete(run.id);
     store.touchMember(member.id, member.source === 'remote' && member.nodeId ? 'online' : 'online');
-    if (finalMsg) broadcast('message.updated', { message: finalMsg, runFinished: true });
+    let finalMessage = finalMsg;
+    if (toolGateway && finalMsg && result?.meta?.ok !== false) {
+      try {
+        const handled = await toolGateway.handleAgentReply({ member, messageId: finalMsg.id, roomId: member.roomId, channelId, text });
+        if (handled?.message) finalMessage = handled.message;
+      } catch (e) { logger.error?.('toolGateway error:', e?.message || e); }
+    }
+    if (finalMessage && finalMessage !== finalMsg) {
+      // toolGateway already broadcast the updated message
+    } else if (finalMessage) broadcast('message.updated', { message: finalMessage, runFinished: true });
     broadcast('run.finished', { run: finishedRun });
     broadcast('member.updated', { member: store.getMember(member.id) });
-    return { text, meta: result?.meta || {}, run: finishedRun, message: finalMsg };
+    return { text: finalMessage?.content || text, meta: result?.meta || {}, run: finishedRun, message: finalMessage };
   }
 
   function runMember(member, prompt, opts = {}) {
