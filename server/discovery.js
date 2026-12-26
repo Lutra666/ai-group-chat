@@ -1,5 +1,17 @@
 import dgram from 'node:dgram';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PKG_VERSION = (() => {
+  try {
+    const pkgPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
 
 function pickLanHttpUrl(httpPort) {
   let ip = '127.0.0.1';
@@ -30,7 +42,7 @@ export function startDiscoveryResponder(options = {}) {
     getUrl,
     getRoomName,
     getInviteCode,
-    version = '3.2.0',
+    version = PKG_VERSION,
     bindAddress = '0.0.0.0',
     onError,
   } = options;

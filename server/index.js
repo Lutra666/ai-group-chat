@@ -18,6 +18,7 @@ import { createQoderAuthManager } from './qoderAuth.js';
 import { createRagContext } from './memory-rag.js';
 import { createToolGateway } from './toolGateway.js';
 import { startDiscoveryResponder } from './discovery.js';
+import { createAppUpdater } from './appUpdater.js';
 import { attachNodeHub } from './nodeHub.js';
 import { seedWorkspace } from './seed.js';
 import { detectLocalAgents, runCli } from './adapters/cli.js';
@@ -53,7 +54,21 @@ function getLanAddresses(port) {
 export async function startServer(options = {}) {
   const port = options.port ?? Number(process.env.PORT || 8787);
   const host = options.host || '0.0.0.0';
+  const appRoot = options.rootDir || ROOT;
   const dbPath = options.dbPath || process.env.NEXUS_DB || path.join(ROOT, 'data', 'nexus.db');
+  let appVersion = options.version || '';
+  if (!appVersion) {
+    try {
+      appVersion = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8')).version || '0.0.0';
+    } catch {
+      appVersion = '0.0.0';
+    }
+  }
+  const appUpdater = createAppUpdater({
+    rootDir: appRoot,
+    version: appVersion,
+    minShell: options.minShell || '1.0.0',
+  });
   const store = createDatabase(dbPath);
   const seeded = seedWorkspace(store);
   if (options.seedDemo === false) {
@@ -229,11 +244,12 @@ export async function startServer(options = {}) {
   const getFirstRoom = () => store.listRooms()[0];
   const humanFor = (roomId) => store.listMembers(roomId).find((m) => m.source === 'human') || store.createMember({ roomId, name: '我', roleTitle: '群主 · 主持人', source: 'human', adapterType: 'human', avatarColor: '#FBBF24' });
 
-  app.get('/api/health', (req, res) => res.json({ ok: true, name: 'NEXUS', time: now() }));
-  app.get('/api/download/android-apk', (req, res) => {
-    const apkPath = path.join(ROOT, 'android', 'dist', 'NEXUS-Android-v1.0.apk');
-    if (!fs.existsSync(apkPath)) return res.status(404).json({ ok: false, error: 'APK 尚未构建，请在项目目录运行 npm run build:apk' });
-    res.download(apkPath, 'NEXUS-Android-v1.0.apk');
+  app.get('/api/health', (req, res) => res.json({ ok: true, name: 'NEXUS', version: appVersion, time: now() }));
+  appUpdater.registerRoutes(app);
+  app.get('/api/download/android-apk', async (req, res) => {
+    const info = await appUpdater.getApkInfo();
+    if (!info.available) return res.status(404).json({ ok: false, error: 'APK 尚未构建，请在项目目录运行 npm run build:apk' });
+    res.download(info.filePath, info.filename);
   });
 
   app.post('/api/qoder/login/start', adminGuard, (req, res) => {
@@ -670,7 +686,7 @@ export async function startServer(options = {}) {
   });
 
   // Static frontend
-  const distPath = path.join(ROOT, 'dist');
+  const distPath = path.join(appRoot, 'dist');
   if (fs.existsSync(distPath)) {
     app.use(express.static(distPath));
     app.get('/{*splat}', (req, res, next) => {
@@ -708,7 +724,7 @@ export async function startServer(options = {}) {
   }
 
   return {
-    port: actualPort, app, httpServer, store, orchestrator, nodeHub, adminToken,
+    port: actualPort, app, httpServer, store, orchestrator, nodeHub, adminToken, appUpdater,
     broadcast, discovery,
     close: () => new Promise((resolve) => {
       try { qoderAuth.dispose(); } catch {}

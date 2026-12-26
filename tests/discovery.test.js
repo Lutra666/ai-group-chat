@@ -1,6 +1,11 @@
 import dgram from 'node:dgram';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startDiscoveryResponder } from '../server/discovery.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function createClient() {
   const client = dgram.createSocket('udp4');
@@ -47,7 +52,7 @@ describe('discovery responder', () => {
     });
 
     expect(reply.app).toBe('NEXUS');
-    expect(reply.version).toBe('3.2.0');
+    expect(reply.version).toBe(JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).version);
     expect(reply.name).toBe('测试群');
     expect(reply.httpUrl).toBe('http://10.69.211.228:8787');
     expect(reply.wsUrl).toBe('ws://10.69.211.228:8787/ws/client');
