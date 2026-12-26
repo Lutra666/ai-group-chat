@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -18,29 +19,80 @@ const genDir = path.join(buildDir, 'gen');
 const classesDir = path.join(buildDir, 'classes');
 const dexDir = path.join(buildDir, 'dex');
 const keystorePath = path.join(androidDir, 'debug.keystore');
-const outputApk = path.join(distDir, 'NEXUS-Android-v1.0.apk');
 
-const sdkRoot = process.env.ANDROID_SDK_ROOT || 'C:\\Android';
-const buildToolsDir = path.join(sdkRoot, 'build-tools', '35.0.0');
-const androidJar = path.join(sdkRoot, 'platforms', 'android-36', 'android.jar');
-const aapt2 = path.join(buildToolsDir, 'aapt2.exe');
-const zipalign = path.join(buildToolsDir, 'zipalign.exe');
+const manifestXml = fs.existsSync(manifestPath) ? fs.readFileSync(manifestPath, 'utf8') : '';
+const versionName = (manifestXml.match(/android:versionName="([^"]+)"/) || [null, '1.1.0'])[1];
+const versionCode = Number((manifestXml.match(/android:versionCode="(\d+)"/) || [null, '2'])[1]);
+const outputApk = path.join(distDir, `NEXUS-Android-v${versionName}.apk`);
+
+function exeIn(dir, name) {
+  const win = path.join(dir, name + '.exe');
+  if (fs.existsSync(win)) return win;
+  const unix = path.join(dir, name);
+  if (fs.existsSync(unix)) return unix;
+  return process.platform === 'win32' ? win : unix;
+}
+
+const sdkRoot = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || 'C:\\Android';
+function pickBuildToolsDir(sdk) {
+  const preferred = path.join(sdk, 'build-tools', '35.0.0');
+  if (fs.existsSync(preferred)) return preferred;
+  const parent = path.join(sdk, 'build-tools');
+  if (fs.existsSync(parent)) {
+    const versions = fs.readdirSync(parent)
+      .filter((v) => fs.existsSync(exeIn(path.join(parent, v), 'aapt2')))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    if (versions[0]) return path.join(parent, versions[0]);
+  }
+  return preferred;
+}
+function pickAndroidJar(sdk) {
+  const preferred = path.join(sdk, 'platforms', 'android-36', 'android.jar');
+  if (fs.existsSync(preferred)) return preferred;
+  const parent = path.join(sdk, 'platforms');
+  if (fs.existsSync(parent)) {
+    const platforms = fs.readdirSync(parent)
+      .filter((p) => fs.existsSync(path.join(parent, p, 'android.jar')))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    if (platforms[0]) return path.join(parent, platforms[0], 'android.jar');
+  }
+  return preferred;
+}
+function findJdkBin() {
+  const candidates = [];
+  if (process.env.JAVA_HOME) candidates.push(path.join(process.env.JAVA_HOME, 'bin'));
+  candidates.push('C:\\Users\\24624\\AppData\\Local\\Programs\\PyCharm\\jbr\\bin');
+  for (const dir of candidates) {
+    if (fs.existsSync(exeIn(dir, 'javac'))) return dir;
+  }
+  const lookup = spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', ['javac'], { encoding: 'utf8', windowsHide: true });
+  if (lookup.status === 0 && lookup.stdout) {
+    const first = lookup.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
+    if (first) return path.dirname(first);
+  }
+  return candidates[0];
+}
+
+const buildToolsDir = pickBuildToolsDir(sdkRoot);
+const androidJar = pickAndroidJar(sdkRoot);
+const aapt2 = exeIn(buildToolsDir, 'aapt2');
+const zipalign = exeIn(buildToolsDir, 'zipalign');
 const d8Jar = path.join(buildToolsDir, 'lib', 'd8.jar');
 const apksignerJar = path.join(buildToolsDir, 'lib', 'apksigner.jar');
 
-const jdkBin = 'C:\\Users\\24624\\AppData\\Local\\Programs\\PyCharm\\jbr\\bin';
-const javaExe = path.join(jdkBin, 'java.exe');
-const javacExe = path.join(jdkBin, 'javac.exe');
-const keytoolExe = path.join(jdkBin, 'keytool.exe');
+const jdkBin = findJdkBin();
+const javaExe = exeIn(jdkBin, 'java');
+const javacExe = exeIn(jdkBin, 'javac');
+const keytoolExe = exeIn(jdkBin, 'keytool');
 
 function findJarExe() {
-  const candidates = [path.join(jdkBin, 'jar.exe')];
+  const candidates = [exeIn(jdkBin, 'jar')];
   if (process.env.JAVA_HOME) {
-    candidates.push(path.join(process.env.JAVA_HOME, 'bin', 'jar.exe'));
+    candidates.push(exeIn(path.join(process.env.JAVA_HOME, 'bin'), 'jar'));
   }
-  if (fs.existsSync('C:\\Java')) {
+  if (process.platform === 'win32' && fs.existsSync('C:\\Java')) {
     for (const entry of fs.readdirSync('C:\\Java')) {
-      candidates.push(path.join('C:\\Java', entry, 'bin', 'jar.exe'));
+      candidates.push(exeIn(path.join('C:\\Java', entry, 'bin'), 'jar'));
     }
   }
   for (const candidate of candidates) {
@@ -48,12 +100,12 @@ function findJarExe() {
       return candidate;
     }
   }
-  const lookup = spawnSync('where.exe', ['jar'], { encoding: 'utf8', windowsHide: true });
+  const lookup = spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', ['jar'], { encoding: 'utf8', windowsHide: true });
   if (lookup.status === 0 && lookup.stdout) {
     const first = lookup.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
     if (first && fs.existsSync(first)) return first;
   }
-  throw new Error('找不到 jar.exe（已检查 PyCharm JBR、JAVA_HOME、C:\\Java 及 PATH）');
+  throw new Error('找不到 jar（已检查 JAVA_HOME、PyCharm JBR、C:\\Java 及 PATH）');
 }
 
 function assertExists(filePath, label) {
@@ -119,6 +171,11 @@ function main() {
   fs.rmSync(buildDir, { recursive: true, force: true });
   for (const dir of [compiledDir, genDir, classesDir, dexDir, distDir]) {
     fs.mkdirSync(dir, { recursive: true });
+  }
+  for (const file of fs.readdirSync(distDir)) {
+    if (file.startsWith('NEXUS-Android-') || file === 'nexus-android.json') {
+      fs.rmSync(path.join(distDir, file), { force: true });
+    }
   }
   fs.mkdirSync(path.join(resDir, 'drawable'), { recursive: true });
   fs.mkdirSync(path.join(resDir, 'drawable-xxhdpi'), { recursive: true });
@@ -260,9 +317,21 @@ function main() {
   }
 
   assertExists(outputApk, '最终签名 APK');
-  const stat = fs.statSync(outputApk);
+  const apkBytes = fs.readFileSync(outputApk);
+  const sha256 = crypto.createHash('sha256').update(apkBytes).digest('hex');
+  const meta = {
+    version: versionName,
+    versionCode,
+    filename: path.basename(outputApk),
+    size: apkBytes.length,
+    sha256,
+  };
+  fs.writeFileSync(path.join(distDir, 'nexus-android.json'), JSON.stringify(meta, null, 2) + '\n', 'utf8');
   console.log(`\n构建并验证成功！APK 路径: ${outputApk}`);
-  console.log(`APK 大小: ${(stat.size / 1024).toFixed(2)} KB (${stat.size} bytes)`);
+  console.log(`APK 版本: v${versionName} (versionCode ${versionCode})`);
+  console.log(`APK 大小: ${(apkBytes.length / 1024).toFixed(2)} KB (${apkBytes.length} bytes)`);
+  console.log(`APK SHA-256: ${sha256}`);
+  console.log(`更新元数据: ${path.join(distDir, 'nexus-android.json')}`);
 }
 
 main();
