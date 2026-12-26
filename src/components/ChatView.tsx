@@ -8,10 +8,12 @@ import { useStore } from '../store';
 import { api } from '../api';
 import type { Member, Message, TaskItem } from '../types';
 import { Avatar, SourceBadge } from './Avatar';
+import { MentionAvatar } from './MentionAvatar';
 import { Markdown } from './Markdown';
 import { ToolMessageBlock } from './ToolMessageBlock';
 import { ConfirmDialog } from './Modal';
 import { apiFetch } from '../utils/http';
+import { insertMentionAtCursor } from '../lib/mentions';
 
 const timeStr = (iso?: string) => {
   if (!iso) return '';
@@ -149,12 +151,13 @@ function TaskActionButtons({ taskId, compact = false }: { taskId: string; compac
   );
 }
 
-function MessageItem({ m, allMessages, onReply, onTask, onOpenMember, highlight, grouped }: {
+function MessageItem({ m, allMessages, onReply, onTask, onOpenMember, onMentionMember, highlight, grouped }: {
   m: Message;
   allMessages: Message[];
   onReply: (m: Message) => void;
   onTask: (m: Message) => void;
   onOpenMember?: (memberId: string) => void;
+  onMentionMember?: (name: string) => void;
   highlight?: boolean;
   grouped?: boolean;
 }) {
@@ -187,8 +190,22 @@ function MessageItem({ m, allMessages, onReply, onTask, onOpenMember, highlight,
       <div className="msg-row-inner">
         <div className="msg-avatar-slot">
           {!grouped && (
-            authorMember && !isHuman && onOpenMember
-              ? <button type="button" className="msg-avatar-btn" title={`查看 ${authorMember.name} 的资料`} onClick={() => onOpenMember(authorMember.id)}>{avatarNode}</button>
+            authorMember && !isHuman
+              ? (
+                <button
+                  type="button"
+                  className="msg-avatar-btn"
+                  title={`查看 ${authorMember.name} 的资料（长按头像 @ 他）`}
+                  onClick={() => onOpenMember?.(authorMember.id)}
+                >
+                  <MentionAvatar
+                    member={authorMember}
+                    size={34}
+                    onLongPress={() => onMentionMember?.(authorMember.name)}
+                    title={`长按头像 @${authorMember.name}`}
+                  />
+                </button>
+              )
               : avatarNode
           )}
         </div>
@@ -309,10 +326,12 @@ export function ChatView({
   infoOpen,
   onToggleInfo,
   onOpenMember,
+  mentionRequest,
 }: {
   infoOpen?: boolean;
   onToggleInfo?: () => void;
   onOpenMember?: (memberId: string) => void;
+  mentionRequest?: { name: string; nonce: number } | null;
 }) {
   const { activeRoom, activeRoomId, channels, activeChannelId, messages, members, runs, humanMember, roundtable, toast } = useStore();
   const [confirmStopRt, setConfirmStopRt] = useState(false);
@@ -334,6 +353,31 @@ export function ChatView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  const inputValueRef = useRef('');
+
+  useEffect(() => { inputValueRef.current = input; }, [input]);
+
+  const insertMentionByName = (rawName: string) => {
+    const name = String(rawName || '').replace(/^@+/, '').trim();
+    if (!name) return;
+    const ta = textareaRef.current;
+    const prev = inputValueRef.current;
+    const pos = (ta && document.activeElement === ta) ? (ta.selectionStart ?? prev.length) : prev.length;
+    const { nextText, nextCursor } = insertMentionAtCursor(prev, pos, name);
+    inputValueRef.current = nextText;
+    setInput(nextText);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        try { el.setSelectionRange(nextCursor, nextCursor); } catch { /* ignore */ }
+      }
+    });
+  };
+
+  useEffect(() => {
+    if (mentionRequest?.name) insertMentionByName(mentionRequest.name);
+  }, [mentionRequest?.nonce]);
 
   const activeChannel = channels.find((c) => c.id === activeChannelId && c.kind === 'group');
   const bots = useMemo(() => members.filter((m) => m.roomId === activeRoomId && m.source !== 'human'), [members, activeRoomId]);
@@ -633,6 +677,7 @@ export function ChatView({
                     onReply={(msg) => { setReplyingTo(msg); textareaRef.current?.focus(); }}
                     onTask={setTaskFrom}
                     onOpenMember={onOpenMember}
+                    onMentionMember={insertMentionByName}
                     highlight={highlightId === m.id}
                   />
                 )}

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AtSign, Cpu, Radio, Sparkles } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar } from '../components/Avatar';
+import { MentionAvatar } from '../components/MentionAvatar';
 import { MobileSheet } from './MobileSheet';
 import { memberSourceLabel, memberStatusMeta } from './mobileThemes';
 import type { Member } from '../types';
@@ -60,7 +61,7 @@ export function MobileMembers({ onMentionMember, themeVars }: MobileMembersProps
               const isDemo = m.source === 'demo';
               return (
                 <button type="button" key={m.id} className="m-member-card" onClick={() => setSelected(m)}>
-                  <Avatar member={m} size={46} />
+                  <MentionAvatar member={m} size={46} onLongPress={() => onMentionMember(m.name)} title={`长按头像 @${m.name}`} />
                   <div className="m-member-info">
                     <div className="m-member-name-row">
                       <span className="m-member-name">{m.name}</span>
@@ -81,7 +82,7 @@ export function MobileMembers({ onMentionMember, themeVars }: MobileMembersProps
             })}
           </div>
         )}
-        <div className="m-list-footnote">提示：带「演示」标记的为内置演示角色，真模型以 CLI / API 标识为准</div>
+        <div className="m-list-footnote">提示：带「演示」标记的为内置演示角色，真模型以 CLI / API 标识为准 · 长按头像可快速 @ 他</div>
       </div>
 
       <MobileSheet

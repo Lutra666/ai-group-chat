@@ -263,6 +263,16 @@ button { cursor: pointer; }
 }
 .corner-card { position: relative; }
 
+/* ---------- Long-press mention avatar ---------- */
+.mention-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; touch-action: manipulation;
+  transition: transform .12s ease;
+  cursor: pointer;
+}
+.mention-avatar.pressing { transform: scale(0.9); filter: brightness(0.95); }
+
 /* ---------- Nav rail (飞书 / QQ / Telegram 左导航栏) ---------- */
 .nav-rail {
   width: 64px; flex-shrink: 0;

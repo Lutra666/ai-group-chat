@@ -3,6 +3,7 @@ import { ArrowDown, AtSign, Check, ChevronDown, Hash, MessageCircle, Send, Spark
 import { useStore } from '../store';
 import { api } from '../api';
 import { Avatar } from '../components/Avatar';
+import { MentionAvatar } from '../components/MentionAvatar';
 import { Markdown } from '../components/Markdown';
 import { MobileSheet } from './MobileSheet';
 import { formatMobileTime, insertMentionAtCursor, memberSourceLabel } from './mobileThemes';
@@ -123,6 +124,26 @@ export function MobileChat({
         try { ta.setSelectionRange(nextCursor, nextCursor); } catch { /* ignore */ }
         cursorRef.current = nextCursor;
         adjustTextarea();
+      }
+    });
+  };
+
+  const mentionFromAvatar = (rawName: string) => {
+    const clean = String(rawName || '').replace(/^@+/, '').trim();
+    if (!clean) return;
+    const ta = textareaRef.current;
+    const pos = (ta && document.activeElement === ta) ? (ta.selectionStart ?? draft.length) : draft.length;
+    const { nextText, nextCursor } = insertMentionAtCursor(draft, pos, clean);
+    setMentionOpen(false);
+    setDraft(nextText);
+    cursorRef.current = nextCursor;
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        try { el.setSelectionRange(nextCursor, nextCursor); } catch { /* ignore */ }
+        adjustTextarea();
+        el.scrollIntoView({ block: 'nearest' });
       }
     });
   };
@@ -251,7 +272,15 @@ export function MobileChat({
                     <div className="m-msg-avatar">
                       {isOwn
                         ? <Avatar name="我" color="var(--m-primary)" size={34} />
-                        : <Avatar member={author} name={author?.name || 'N'} size={34} />}
+                        : (
+                          <MentionAvatar
+                            member={author}
+                            name={author?.name || 'N'}
+                            size={34}
+                            onLongPress={() => mentionFromAvatar(author?.name || '')}
+                            title={`长按头像 @${author?.name || ''}`}
+                          />
+                        )}
                     </div>
                     <div className="m-msg-main">
                       <div className={`m-msg-meta ${isOwn ? 'own' : ''}`}>

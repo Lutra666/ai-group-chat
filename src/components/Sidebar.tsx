@@ -3,7 +3,7 @@ import { BookOpen, Check, Hash, Plus, Radio, Search, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import type { Message } from '../types';
-import { Avatar } from './Avatar';
+import { MentionAvatar } from './MentionAvatar';
 import { RoomSwitcher } from './RoomSwitcher';
 
 const LAST_READ_KEY = 'nexus:channel-last-read';
@@ -52,9 +52,11 @@ function previewOf(content: string): string {
 export function Sidebar({
   onOpenWizard,
   onSelectMember,
+  onMentionMember,
 }: {
   onOpenWizard: (tab: string) => void;
   onSelectMember?: (memberId: string) => void;
+  onMentionMember?: (name: string) => void;
 }) {
   const {
     activeRoom, activeRoomId, channels, members, messages, view, activeChannelId,
@@ -250,9 +252,9 @@ export function Sidebar({
                 type="button"
                 className={`conv-item ${active ? 'active' : ''}`}
                 onClick={() => selectMember(m.id)}
-                title={`${m.name} · ${m.roleTitle || '智能体'}`}
+                title={`${m.name} · ${m.roleTitle || '智能体'}（长按头像可 @）`}
               >
-                <Avatar member={m} size={38} />
+                <MentionAvatar member={m} size={38} onLongPress={() => onMentionMember?.(m.name)} title={`长按头像 @${m.name}`} />
                 <span className="conv-main">
                   <span className="conv-top">
                     <span className="conv-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>

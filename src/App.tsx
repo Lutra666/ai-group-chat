@@ -29,6 +29,7 @@ function Workspace() {
   const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup' | 'dialogue' | 'shortcuts' | 'tools'>(null);
   const [invitePreset, setInvitePreset] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
+  const [mentionRequest, setMentionRequest] = useState<{ name: string; nonce: number } | null>(null);
 
   useEffect(() => {
     const onMem = () => setAuxModal('memory');
@@ -102,6 +103,12 @@ function Workspace() {
     setInfoOpen(true);
   };
 
+  const mentionMember = (name: string) => {
+    if (view !== 'chat') changeView('chat');
+    setSelectedMemberId(null);
+    setMentionRequest({ name, nonce: Date.now() });
+  };
+
   return (
     <div className="app-shell">
       <div className="ws-layout">
@@ -113,7 +120,7 @@ function Workspace() {
           onOpenWizard={openWizard}
           onOpenSwarm={() => setSwarmOpen(true)}
         />
-        <Sidebar onOpenWizard={openWizard} onSelectMember={openMember} />
+        <Sidebar onOpenWizard={openWizard} onSelectMember={openMember} onMentionMember={mentionMember} />
 
         <main className="chat-pane">
           {!ready ? (
@@ -129,6 +136,7 @@ function Workspace() {
                   infoOpen={infoOpen}
                   onToggleInfo={toggleInfo}
                   onOpenMember={openMember}
+                  mentionRequest={mentionRequest}
                 />
               )}
               {view === 'forum' && <ForumView />}
