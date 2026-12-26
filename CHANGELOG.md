@@ -6,6 +6,24 @@
 
 ---
 
+## [3.3.0] - 2026-12-26
+
+**主题：桌面端 / 移动端热更新与自动更新（对齐刷题舱方案）**
+
+### Added（新增）
+- **主机更新服务**（`server/appUpdater.js`）：新增 `GET /api/app/bundle`（版本、`bundleId`、SHA-256、大小、`minShell`）与 `GET /api/app/bundle.zip`（以零依赖 ZIP 打包当前 `dist/` 并缓存）；新增 `GET /api/app/apk/info` 与 `GET /api/app/apk`（读取 `android/dist/nexus-android.json` 元数据，校验 APK 真实版本、大小与 SHA-256）；旧 `/api/download/android-apk` 改为动态提供最新 APK；`/api/health` 与 UDP 局域网发现改为读取 `package.json` 真实版本。
+- **前端界面热更新**（`src/lib/liveUpdate.ts`）：应用启动与手机「我的 → 更新与版本 → 检查更新」自动拉取主机 `bundle` 清单并比对 `bundleId`；发现新版即更新本地基线并刷新页面，刷新后弹出「界面已热更新到 vX」提示；同一 `bundleId` 刷新守卫防止循环刷新。
+- **安卓 App 应用内自更新**（APK v1.1.0，`versionCode 2`）：原生桥接新增 `getAppVersion / getAppVersionCode / downloadApkUpdate / installApk`，后台下载主机 APK 并校验 SHA-256 到缓存 `updates/`，完成后回调前端；新增只读 `ApkFileProvider`（ContentProvider，免 AndroidX）通过 `content://` 授权安装；Manifest 增加 `REQUEST_INSTALL_PACKAGES` 与 provider 声明；手机「我的 → 更新与版本」新增群聊界面热更新与 App 壳自更新卡片，支持检查更新、下载并安装、权限跳转后继续安装已下载包；`build-android.mjs` 支持自动发现 JDK/SDK 并输出 `nexus-android.json`（版本/SHA-256）。
+- **Windows 桌面端自动更新**：接入 `electron-updater`（v6.8.11）对接 GitHub Releases；启动延迟检查 + 每 6 小时轮询、后台下载、完成后弹窗「立即重启安装 / 稍后」、退出时自动安装；托盘菜单新增「检查更新 / 重启并安装 vX」与当前版本显示；顶栏 `⋯` 菜单在桌面端提供「检查桌面端更新」；便携版与冒烟/开发模式自动跳过并给出说明。
+- **发布流水线**：`.github/workflows/release.yml` 升级为自动构建安卓 APK、Windows NSIS 安装包（含 `latest.yml` 与 blockmap）与便携版，并连同源码包、APK 与 `nexus-android.json` 上传 GitHub Release。
+- **测试与文档**：新增 `tests/app-updater.test.js`、`tests/live-update.test.js`、`tests/apk-update.test.js`；扩充 Android 构建测试（版本、provider、自更新桥接、元数据校验）与 Electron 配置测试（更新环境判断、发布配置、打包冒烟）；更新 README 与桌面端说明。
+
+### Changed（调整）
+- 版本号升级至 `3.3.0`，桌面端更新判断抽至 `desktop/helpers.cjs`（`isPortableEnv / getUpdateDelayMs / canUseAutoUpdater`）；安卓构建脚本改为按 Manifest 读取版本号并清理旧构建产物，支持 `JAVA_HOME` 与 SDK 环境变量。
+- 界面第二轮去冗余与精修：消息流压平并合并连续同作者消息、单行频道栏、侧栏与检查器降噪/默认群组概览、看板与论坛文案去重；网络入口与局域网发现过滤虚拟网卡，仅展示真实局域网地址。
+
+---
+
 ## [3.2.0] - 2026-12-23
 
 **主题：桌面客户端、工具沙箱与长记忆扩展**
