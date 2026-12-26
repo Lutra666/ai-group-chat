@@ -84,10 +84,10 @@ describe('Android Manifest 与源码静态契约', () => {
     expect(mainJava).toContain('addJavascriptInterface(nativeBridge, "AndroidBridge")');
     expect(mainJava).toContain('RESOURCE_VIDEO_CAPTURE');
     expect(mainJava).toContain('onPermissionRequest');
-    expect(mainJava).toContain('setDecorFitsSystemWindows(false)');
     expect(mainJava).toContain('setOnApplyWindowInsetsListener');
-    expect(mainJava).toContain('WindowInsets.Type.displayCutout()');
-    expect(mainJava).toContain('WindowInsetsController');
+    expect(mainJava).toContain('getSystemWindowInsetTop()');
+    expect(mainJava).not.toContain('WindowInsetsController');
+    expect(mainJava).toContain('catch (Throwable ignored)');
     expect(bridgeJava).toContain('47888');
     expect(bridgeJava).toContain('255.255.255.255');
     expect(bridgeJava).toContain('NEXUS_DISCOVER_V1');
