@@ -1,8 +1,9 @@
-export type ThemeId = 'feishu' | 'qq' | 'telegram';
+export type ThemeId = 'feishu' | 'feishu-dark' | 'qq' | 'qq-dark' | 'telegram';
 
 export interface ThemeMeta {
   id: ThemeId; name: string; short: string; en: string;
   swatch: string; desc: string;
+  dark?: boolean;
 }
 
 export const THEMES: ThemeMeta[] = [
@@ -15,6 +16,15 @@ export const THEMES: ThemeMeta[] = [
     desc: '洁净白 · 协作蓝 · 办公 IM 风格',
   },
   {
+    id: 'feishu-dark',
+    name: '飞书暗色',
+    short: '飞书夜',
+    en: 'FEISHU DARK',
+    swatch: 'linear-gradient(135deg, #4C8DFF 0%, #4C8DFF 36%, #181B21 36%, #101216 100%)',
+    desc: '石墨黑 · 夜蓝强调 · 飞书夜间模式',
+    dark: true,
+  },
+  {
     id: 'qq',
     name: 'QQ 蓝',
     short: 'QQ',
@@ -23,12 +33,22 @@ export const THEMES: ThemeMeta[] = [
     desc: '清透浅蓝 · 圆润气泡 · 轻快社交',
   },
   {
+    id: 'qq-dark',
+    name: 'QQ 暗色',
+    short: 'QQ 夜',
+    en: 'QQ DARK',
+    swatch: 'linear-gradient(135deg, #19A7FF 0%, #19A7FF 36%, #171B22 36%, #0F1218 100%)',
+    desc: '深海蓝黑 · 霓虹蓝强调 · QQ 夜间模式',
+    dark: true,
+  },
+  {
     id: 'telegram',
     name: 'Telegram 夜',
     short: 'TG',
     en: 'TELEGRAM DARK',
     swatch: 'linear-gradient(135deg, #0E1621 0%, #17212B 50%, #3390EC 50%, #2B5278 100%)',
     desc: '深海蓝黑 · 玻璃气泡 · 夜间专注',
+    dark: true,
   },
 ];
 
@@ -53,7 +73,7 @@ export function getInitialTheme(): ThemeId {
 
 export function applyTheme(id: ThemeId) {
   document.documentElement.setAttribute('data-theme', id);
-  const dark = id === 'telegram';
+  const dark = id === 'telegram' || id === 'feishu-dark' || id === 'qq-dark';
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   try { localStorage.setItem('nexus-theme', id); } catch {}
 }
