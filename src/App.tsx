@@ -20,7 +20,7 @@ import { AdminUnlockModal } from './components/AdminUnlockModal';
 import { ToolGatewaySettings } from './components/ToolGatewaySettings';
 
 function Workspace() {
-  const { ready, view, setView, tasks, activeRoomId, channels, messages } = useStore();
+  const { ready, view, setView, tasks, activeRoomId, channels, messages, activeChannelId, members } = useStore();
   const [wizard, setWizard] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'local' });
   const [swarmOpen, setSwarmOpen] = useState(false);
   const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup' | 'dialogue' | 'shortcuts' | 'tools'>(null);
@@ -69,6 +69,8 @@ function Workspace() {
   const openWizard = (tab: string) => setWizard({ open: true, tab });
 
   const roomTasks = useMemo(() => tasks.filter((t) => t.roomId === activeRoomId), [tasks, activeRoomId]);
+  const chatChannel = channels.find((c) => c.id === activeChannelId && c.kind === 'group');
+  const onlineBots = members.filter((m) => m.roomId === activeRoomId && m.source !== 'human' && m.status !== 'offline').length;
   const forumPostsCount = useMemo(() => {
     const fids = new Set(channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum').map((c) => c.id));
     return messages.filter((m) => fids.has(m.channelId) && (m.kind === 'post' || (!m.replyToId && !m.parentId && m.kind !== 'reply' && m.kind !== 'system' && m.kind !== 'task_event'))).length;
@@ -100,6 +102,16 @@ function Workspace() {
                 );
               })}
             </div>
+            {view === 'chat' && chatChannel && (
+              <div className="ml-auto flex items-center gap-2.5 min-w-0 pl-4">
+                <span className="font-semibold text-[13px] truncate"># {chatChannel.name}</span>
+                <span className="text-[12px] truncate hidden lg:inline" style={{ color: 'var(--muted)' }}>{chatChannel.description || '点选成员头像或 @名称 发起协作'}</span>
+                <span className="flex items-center gap-1.5 text-[12px] flex-shrink-0" style={{ color: 'var(--muted)' }}>
+                  <span className={`dot ${onlineBots ? 'dot-online' : 'dot-offline'}`} style={{ width: 6, height: 6 }} />
+                  {onlineBots} 人在线
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex-1 min-h-0 relative">
@@ -130,7 +142,6 @@ function Workspace() {
       {auxModal === 'dialogue' && <DialogueModal onClose={() => setAuxModal(null)} />}
       {auxModal === 'shortcuts' && <ShortcutsModal onClose={() => setAuxModal(null)} />}
       {auxModal === 'tools' && <ToolGatewaySettings onClose={() => setAuxModal(null)} />}
-      <AdminUnlockModal />
       <Toasts />
     </div>
   );

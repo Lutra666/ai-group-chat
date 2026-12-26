@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AtSign, Check, ClipboardList, CornerUpLeft, HelpCircle, ListPlus, Loader2, MessagesSquare, Pause, Pin, Play,
-  RotateCcw, Send, SkipForward, Sparkles, Square, X,
+  AtSign, Check, ClipboardList, CornerUpLeft, ListPlus, Loader2, MessagesSquare, Pause, Pin, Play,
+  RotateCcw, Send, SkipForward, Sparkles, Square, ThumbsUp, X,
 } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
@@ -129,8 +129,8 @@ function TaskActionButtons({ taskId, compact = false }: { taskId: string; compac
   );
 }
 
-function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
-  m: Message; allMessages: Message[]; onReply: (m: Message) => void; onTask: (m: Message) => void; highlight?: boolean;
+function MessageItem({ m, allMessages, onReply, onTask, highlight, grouped }: {
+  m: Message; allMessages: Message[]; onReply: (m: Message) => void; onTask: (m: Message) => void; highlight?: boolean; grouped?: boolean;
 }) {
   const { humanMember, toast, members, tasks } = useStore();
   const [openThread, setOpenThread] = useState(false);
@@ -153,18 +153,22 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
   };
 
   return (
-    <div className={`msg-row msg-enter ${isHuman ? 'msg-row-human' : ''}`} id={`msg-${m.id}`}>
+    <div className={`msg-row msg-enter ${isHuman ? 'msg-row-human' : ''} ${grouped ? 'msg-row-grouped' : ''}`} id={`msg-${m.id}`}>
       <div className="flex gap-3 items-start">
-        <Avatar member={authorMember || null} name={m.author?.name || (m.authorMemberId ? 'AI' : 'SYS')} size={34} color={m.metadata?.color} />
+        {grouped
+          ? <div style={{ width: 34, flexShrink: 0 }} aria-hidden />
+          : <Avatar member={authorMember || null} name={m.author?.name || (m.authorMemberId ? 'AI' : 'SYS')} size={34} color={m.metadata?.color} />}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap mb-1">
-            <span className="font-semibold text-[13px]">{m.author?.name || (authorMember?.name || '系统')}</span>
-            {authorMember && <SourceBadge source={authorMember.source} short />}
-            {m.author?.roleTitle && <span className="text-[11px]" style={{ color: 'var(--dim)' }}>{m.author.roleTitle}</span>}
-            <span className="font-mono text-[10.5px]" style={{ color: 'var(--dim)' }}>{timeStr(m.createdAt)}</span>
-            {m.pinned && <span className="chip chip-lime" style={{ fontSize: 10 }}><Pin size={9} /> 置顶</span>}
-            {m.metadata?.streaming && <span className="chip chip-amber" style={{ fontSize: 10 }}>执行中</span>}
-          </div>
+          {!grouped && (
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <span className="font-semibold text-[13px]">{m.author?.name || (authorMember?.name || '系统')}</span>
+              {authorMember && <SourceBadge source={authorMember.source} short />}
+              {m.author?.roleTitle && <span className="text-[11px]" style={{ color: 'var(--dim)' }}>{m.author.roleTitle}</span>}
+              <span className="font-mono text-[10.5px]" style={{ color: 'var(--dim)' }}>{timeStr(m.createdAt)}</span>
+              {m.pinned && <span className="chip chip-lime" style={{ fontSize: 10 }}><Pin size={9} /> 置顶</span>}
+              {m.metadata?.streaming && <span className="chip chip-amber" style={{ fontSize: 10 }}>执行中</span>}
+            </div>
+          )}
 
           {quoted && (
             <div className="mb-2 px-3 py-1.5 rounded-md text-xs border-l-2 truncate" style={{ background: 'var(--card)', borderColor: 'var(--accent2)', color: 'var(--muted)' }}>
@@ -229,7 +233,7 @@ function MessageItem({ m, allMessages, onReply, onTask, highlight }: {
 
         {!m.metadata?.streaming && (
           <div className="msg-actions flex items-center gap-0.5 flex-shrink-0">
-            <button onClick={() => react('👍')} className="btn btn-ghost btn-sm" title="点赞">👍</button>
+            <button onClick={() => react('👍')} className="btn btn-ghost btn-sm" title="点赞" aria-label="点赞"><ThumbsUp size={13} /></button>
             <button onClick={() => onReply(m)} className="btn btn-ghost btn-sm" title="回复"><CornerUpLeft size={13} /></button>
             <button onClick={togglePin} className="btn btn-ghost btn-sm" title="置顶"><Pin size={13} color={m.pinned ? 'var(--accent)' : undefined} /></button>
             <button onClick={() => onTask(m)} className="btn btn-ghost btn-sm" title="转为任务"><ListPlus size={13} /></button>
@@ -270,7 +274,7 @@ function SystemMessage({ m }: { m: Message }) {
 }
 
 export function ChatView() {
-  const { activeRoom, activeRoomId, channels, activeChannelId, messages, members, runs, humanMember, roundtable, toast } = useStore();
+  const { activeRoom, activeRoomId, activeChannelId, messages, members, runs, humanMember, roundtable, toast } = useStore();
   const [confirmStopRt, setConfirmStopRt] = useState(false);
   const [stoppingRt, setStoppingRt] = useState(false);
   const [input, setInput] = useState('');
@@ -291,13 +295,27 @@ export function ChatView() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
 
-  const channel = channels.find((c) => c.id === activeChannelId);
   const bots = useMemo(() => members.filter((m) => m.roomId === activeRoomId && m.source !== 'human'), [members, activeRoomId]);
   const rootMessages = useMemo(() => messages.filter((m) => m.channelId === activeChannelId && !m.replyToId && m.kind !== 'reply' && m.kind !== 'post'), [messages, activeChannelId]);
+  const renderedMessages = useMemo(() => {
+    const GROUP_WINDOW_MS = 5 * 60 * 1000;
+    const keyOf = (m: Message) => m.authorMemberId || m.author?.id || 'sys';
+    let prevNormal: Message | null = null;
+    return rootMessages.map((m) => {
+      const isContent = m.kind !== 'system' && m.kind !== 'task_event';
+      let grouped = false;
+      if (isContent && prevNormal) {
+        const gap = new Date(m.createdAt).getTime() - new Date(prevNormal.createdAt).getTime();
+        const canGroup = !m.pinned && !prevNormal.pinned && !m.metadata?.streaming && !prevNormal.metadata?.streaming;
+        if (canGroup && keyOf(m) === keyOf(prevNormal) && gap >= 0 && gap <= GROUP_WINDOW_MS) grouped = true;
+      }
+      prevNormal = isContent ? m : null;
+      return { m, grouped };
+    });
+  }, [rootMessages]);
   const pinned = rootMessages.filter((m) => m.pinned);
   const activeRuns = runs.filter((r) => r.roomId === activeRoomId && r.status === 'running');
   const currentSpeaker = roundtable.currentMemberId ? members.find((m) => m.id === roundtable.currentMemberId) : null;
-  const onlineBots = bots.filter((m) => m.status !== 'offline');
 
   useEffect(() => { if (!rtSelected.length) setRtSelected(bots.filter((b) => b.status !== 'offline').slice(0, 4).map((b) => b.id)); }, [bots.length]);
 
@@ -410,18 +428,6 @@ export function ChatView() {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Channel header */}
-      <div className="px-5 py-2.5 border-b flex items-center justify-between gap-3 flex-shrink-0" style={{ borderColor: 'var(--line)', height: 46, background: 'var(--card)' }}>
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-semibold text-[14px] truncate"># {channel?.name || '群聊'}</span>
-          <span className="text-[12px] truncate hidden sm:inline" style={{ color: 'var(--muted)' }}>{channel?.description || '点选成员头像或 @名称 发起协作'}</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[12px] flex-shrink-0" style={{ color: 'var(--muted)' }}>
-          <span className={`dot ${onlineBots.length ? 'dot-online' : 'dot-offline'}`} style={{ width: 6, height: 6 }} />
-          <span>{onlineBots.length} 人在线</span>
-        </div>
-      </div>
-
       {/* Roundtable active bar */}
       {roundtable.active && (
         <div className="mx-4 mt-2.5 px-3 py-2 surface flex items-center justify-between gap-3 flex-shrink-0" style={{ background: 'var(--card)' }}>
@@ -447,7 +453,7 @@ export function ChatView() {
 
       {/* Messages */}
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
-        <div className="max-w-[880px] mx-auto space-y-2.5">
+        <div className="max-w-[880px] mx-auto space-y-1">
           {activeRoom?.mode === 'roundtable' && !roundtable.active && (
             <div className="surface p-4 mb-4">
               <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
@@ -477,20 +483,35 @@ export function ChatView() {
           )}
 
           {pinned.length > 0 && (
-            <div className="mb-3 p-3 rounded-xl" style={{ background: 'var(--accent-soft)', border: '1px dashed var(--accent-line)', borderRadius: 'var(--radius)' }}>
-              <div className="text-[10.5px] font-semibold px-1 mb-1.5 flex items-center gap-1" style={{ color: 'var(--accent)' }}><Pin size={10} /> 已置顶 · {pinned.length}</div>
-              {pinned.slice(0, 2).map((m) => <div key={m.id} className="text-xs px-1 py-0.5 truncate" style={{ color: 'var(--text)' }}>{m.author?.name}：{m.content}</div>)}
+            <div className="mb-3 rounded-lg overflow-hidden" style={{ background: 'var(--card)', border: '1px solid var(--line)' }}>
+              <div className="px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: 'var(--muted)' }}>
+                <Pin size={11} color="var(--accent)" /> 置顶消息 <span style={{ color: 'var(--dim)' }}>· {pinned.length}</span>
+              </div>
+              {pinned.slice(0, 2).map((m) => (
+                <div key={m.id} className="px-3 py-1.5 text-xs truncate" style={{ color: 'var(--text)', borderTop: '1px solid var(--line)' }}>
+                  <span style={{ color: 'var(--dim)' }}>{m.author?.name || '成员'}：</span>{m.content}
+                </div>
+              ))}
             </div>
           )}
 
           {rootMessages.length === 0 && (
-            <div className="text-center text-xs py-10" style={{ color: 'var(--dim)' }}>暂无消息，发送第一条消息开始协作</div>
+            <div className="flex flex-col items-center text-center py-16 gap-3">
+              <div className="text-[13px]" style={{ color: 'var(--muted)' }}>这里还没有消息，发一条开始协作</div>
+              <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                {['@all 用一句话汇报进度', '@Atlas 请评审一下当前架构'].map((q) => (
+                  <button key={q} onClick={() => { setInput(q + ' '); textareaRef.current?.focus(); }} className="text-[11.5px] px-2.5 py-1 rounded-full transition-colors" style={{ color: 'var(--muted)', background: 'var(--card)', border: '1px solid var(--line)', cursor: 'pointer' }}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
-          {rootMessages.map((m) =>
+          {renderedMessages.map(({ m, grouped }) =>
             m.kind === 'system' || m.kind === 'task_event'
               ? <SystemMessage key={m.id} m={m} />
-              : <MessageItem key={m.id} m={m} allMessages={messages} onReply={(msg) => { setReplyingTo(msg); textareaRef.current?.focus(); }} onTask={setTaskFrom} highlight={highlightId === m.id} />
+              : <MessageItem key={m.id} m={m} grouped={grouped} allMessages={messages} onReply={(msg) => { setReplyingTo(msg); textareaRef.current?.focus(); }} onTask={setTaskFrom} highlight={highlightId === m.id} />
           )}
         </div>
       </div>
@@ -525,11 +546,11 @@ export function ChatView() {
             </div>
           )}
 
-          <div className="card-elev" style={{ padding: '14px 16px', border: '1px solid var(--line)' }}>
+          <div className="composer-shell" style={{ padding: '12px 14px 10px' }}>
             {replyingTo && (
-              <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg mb-2.5" style={{ background: 'var(--accent2-soft)', color: 'var(--accent2)', border: '1px solid var(--accent2-line)' }}>
-                <span className="truncate">正在回复 @{replyingTo.author?.name}：{replyingTo.content.slice(0, 60)}</span>
-                <button onClick={() => setReplyingTo(null)} style={{ background: 'none', border: 0, color: 'var(--accent2)', cursor: 'pointer' }}><X size={13} /></button>
+              <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-md mb-2.5" style={{ background: 'var(--card-hover)', color: 'var(--muted)', borderLeft: '2px solid var(--accent2)' }}>
+                <span className="truncate">回复 @{replyingTo.author?.name}：{replyingTo.content.slice(0, 60)}</span>
+                <button onClick={() => setReplyingTo(null)} style={{ background: 'none', border: 0, color: 'var(--muted)', cursor: 'pointer' }} aria-label="取消回复"><X size={13} /></button>
               </div>
             )}
             <textarea
@@ -546,35 +567,22 @@ export function ChatView() {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
               }}
               rows={2}
-              placeholder={activeRoom?.mode === 'roundtable' && roundtable.active ? '随时输入观点插话（不打断当前排队顺序）…' : `在 #${channel?.name || '群聊'} 发消息，输入 @ 点名智能体，Shift+Enter 换行…`}
+              placeholder={activeRoom?.mode === 'roundtable' && roundtable.active ? '随时输入观点插话（不打断当前排队顺序）…' : '发消息，输入 @ 点名智能体，Shift + Enter 换行…'}
               className="w-full bg-transparent outline-none resize-none text-[14px] leading-relaxed"
               style={{ maxHeight: 180, color: 'var(--text)', lineHeight: 1.65 }}
             />
-            <div className="flex items-center justify-between gap-2 pt-2.5 mt-1.5 border-t" style={{ borderColor: 'var(--line)' }}>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button onClick={() => { setInput(input + (input.endsWith(' ') || !input ? '@' : ' @')); textareaRef.current?.focus(); }} className="btn btn-ghost btn-sm" title="提及成员">
+            <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t" style={{ borderColor: 'var(--line)' }}>
+              <div className="flex items-center gap-1">
+                <button onClick={() => { setInput(input + (input.endsWith(' ') || !input ? '@' : ' @')); textareaRef.current?.focus(); }} className="btn btn-ghost btn-sm" style={{ width: 26, padding: 0 }} title="提及成员" aria-label="提及成员">
                   <AtSign size={13} />
                 </button>
-                <button onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-shortcuts'))} className="btn btn-ghost btn-sm" title="快捷键一览">
-                  <HelpCircle size={13} />
-                </button>
-                <button onClick={() => { setDecompose(!decompose); if (!input) setInput('请拆解目标：'); }} className={`chip ${decompose ? 'chip-lime' : ''}`} style={{ cursor: 'pointer', padding: '4px 8px' }} title="主持人编排：自动拆解为多个子任务并指派看板">
-                  <Sparkles size={11} /> 主持人拆解 {decompose ? '· 开' : ''}
-                </button>
-                <div className="hidden lg:flex items-center gap-1.5 ml-2">
-                  {['@Atlas 请评审一下当前架构', '@all 用一句话汇报进度'].map((q) => (
-                    <button key={q} onClick={() => { setInput(q + ' '); textareaRef.current?.focus(); }} className="text-[10.5px] px-2 py-1 rounded-md" style={{ color: 'var(--muted)', background: 'var(--input-bg)', border: '1px solid var(--line)', cursor: 'pointer' }}>
-                      {q}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <span className="text-[10px] hidden sm:inline font-mono" style={{ color: 'var(--dim)' }}>Enter ↵</span>
-                <button onClick={send} disabled={!input.trim() || sending} className="btn btn-primary">
-                  <Send size={13} /> 发送
+                <button onClick={() => { setDecompose(!decompose); if (!input) setInput('请拆解目标：'); }} className={`tool-toggle ${decompose ? 'active' : ''}`} title="主持人编排：自动拆解为多个子任务并指派看板">
+                  <Sparkles size={12} /> 主持人拆解
                 </button>
               </div>
+              <button onClick={send} disabled={!input.trim() || sending} className="btn btn-primary">
+                <Send size={13} /> 发送
+              </button>
             </div>
           </div>
         </div>
