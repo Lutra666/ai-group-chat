@@ -126,27 +126,34 @@ export function RoomSwitcher() {
   };
 
   return (
-    <div ref={rootRef} style={{ position: 'relative', display: 'inline-block', flexShrink: 0 }}>
+    <div ref={rootRef} style={{ position: 'relative', display: 'inline-block', flexShrink: 0, width: '100%' }}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="btn"
         style={{
-          height: 32,
-          maxWidth: 200,
+          height: 38,
+          width: '100%',
+          maxWidth: '100%',
           display: 'inline-flex',
           alignItems: 'center',
+          justifyContent: 'space-between',
           gap: 6,
-          padding: '0 10px',
-          fontSize: 13,
-          fontWeight: 600,
+          padding: '0 8px',
+          fontSize: 14.5,
+          fontWeight: 700,
+          border: 0,
+          background: 'transparent',
         }}
         title="切换或新建群聊"
       >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
-          {activeRoom?.name || '选择群聊'}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <span className="conv-icon" style={{ width: 28, height: 28, borderRadius: 8, fontSize: 13 }}>群</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+            {activeRoom?.name || '选择群聊'}
+          </span>
         </span>
-        <ChevronDown size={14} style={{ flexShrink: 0, color: 'var(--muted)' }} />
+        <ChevronDown size={15} style={{ flexShrink: 0, color: 'var(--muted)' }} />
       </button>
 
       {open && (

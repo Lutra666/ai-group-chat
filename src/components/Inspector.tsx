@@ -15,7 +15,7 @@ const SOURCE_LABEL: Record<string, string> = {
   api: 'API',
 };
 
-export function Inspector() {
+export function Inspector({ onClose }: { onClose?: () => void }) {
   const { activeRoomId, activeRoom, members, runs, selectedMemberId, setSelectedMemberId, toast, network } = useStore();
   const [tab, setTab] = useState<'overview' | 'feed'>('overview');
   const [form, setForm] = useState<Record<string, string>>({});
@@ -110,8 +110,8 @@ export function Inspector() {
   };
 
   return (
-    <aside className="glass inspector-panel flex flex-col h-full min-h-0" style={{ width: 300, borderRadius: 0, borderTop: 0, borderBottom: 0, borderRight: 0, flexShrink: 0 }}>
-      <div className="p-3 border-b flex items-center gap-1" style={{ borderColor: 'var(--line)' }}>
+    <aside className="inspector-panel flex flex-col h-full min-h-0" style={{ width: 320 }}>
+      <div className="p-2.5 border-b flex items-center gap-1" style={{ borderColor: 'var(--line)' }}>
         <button onClick={() => setTab('overview')} className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium transition-colors" style={tab === 'overview' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : { background: 'transparent', color: 'var(--muted)' }}>
           <LayoutGrid size={12} /> 群组概览
         </button>
@@ -119,6 +119,11 @@ export function Inspector() {
           <Activity size={12} /> 执行动态
           {runs.some((r) => r.status === 'running' && r.roomId === activeRoomId) && <span className="dot dot-busy" style={{ width: 5, height: 5 }} />}
         </button>
+        {onClose && (
+          <button type="button" onClick={onClose} className="chat-icon-btn" style={{ width: 30, height: 30, flexShrink: 0 }} title="收起信息面板" aria-label="收起信息面板">
+            <X size={15} />
+          </button>
+        )}
       </div>
 
       {tab === 'overview' ? (

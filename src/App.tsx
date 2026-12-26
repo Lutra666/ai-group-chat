@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpen, Columns3, MessageSquare } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
-import { Topbar } from './components/Topbar';
+import { NavRail } from './components/NavRail';
 import { Sidebar } from './components/Sidebar';
 import { ChatView } from './components/ChatView';
 import { ForumView } from './components/ForumView';
@@ -21,11 +20,15 @@ import { ToolGatewaySettings } from './components/ToolGatewaySettings';
 import { autoCheckInterfaceUpdate } from './lib/liveUpdate';
 
 function Workspace() {
-  const { ready, view, setView, tasks, activeRoomId, channels, messages, activeChannelId, members } = useStore();
+  const {
+    ready, view, setView, tasks, activeRoomId, channels, messages,
+    setSelectedMemberId,
+  } = useStore();
   const [wizard, setWizard] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'local' });
   const [swarmOpen, setSwarmOpen] = useState(false);
   const [auxModal, setAuxModal] = useState<null | 'memory' | 'search' | 'backup' | 'dialogue' | 'shortcuts' | 'tools'>(null);
   const [invitePreset, setInvitePreset] = useState('');
+  const [infoOpen, setInfoOpen] = useState(false);
 
   useEffect(() => {
     const onMem = () => setAuxModal('memory');
@@ -70,69 +73,71 @@ function Workspace() {
   const openWizard = (tab: string) => setWizard({ open: true, tab });
 
   const roomTasks = useMemo(() => tasks.filter((t) => t.roomId === activeRoomId), [tasks, activeRoomId]);
-  const chatChannel = channels.find((c) => c.id === activeChannelId && c.kind === 'group');
-  const onlineBots = members.filter((m) => m.roomId === activeRoomId && m.source !== 'human' && m.status !== 'offline').length;
   const forumPostsCount = useMemo(() => {
     const fids = new Set(channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum').map((c) => c.id));
     return messages.filter((m) => fids.has(m.channelId) && (m.kind === 'post' || (!m.replyToId && !m.parentId && m.kind !== 'reply' && m.kind !== 'system' && m.kind !== 'task_event'))).length;
   }, [channels, messages, activeRoomId]);
+  const pendingTasks = roomTasks.filter((t) => t.status !== 'done').length;
+
+  const changeView = (v: 'chat' | 'forum' | 'board') => {
+    setView(v);
+    setInfoOpen(false);
+    setSelectedMemberId(null);
+  };
+
+  const toggleInfo = () => {
+    setInfoOpen((open) => {
+      if (open) setSelectedMemberId(null);
+      return !open;
+    });
+  };
+
+  const closeInfo = () => {
+    setInfoOpen(false);
+    setSelectedMemberId(null);
+  };
+
+  const openMember = (id: string) => {
+    setSelectedMemberId(id);
+    setInfoOpen(true);
+  };
 
   return (
     <div className="app-shell">
-      <Topbar onOpenWizard={openWizard} onOpenSwarm={() => setSwarmOpen(true)} />
-      <div className="flex flex-1 min-h-0">
-        <Sidebar onOpenWizard={openWizard} />
+      <div className="ws-layout">
+        <NavRail
+          view={view}
+          onChangeView={changeView}
+          forumBadge={forumPostsCount}
+          boardBadge={pendingTasks}
+          onOpenWizard={openWizard}
+          onOpenSwarm={() => setSwarmOpen(true)}
+        />
+        <Sidebar onOpenWizard={openWizard} onSelectMember={openMember} />
 
-        <main className="flex-1 min-w-0 flex flex-col h-full border-r" style={{ borderColor: 'var(--line)', background: 'var(--bg)' }}>
-          <div className="px-5 flex items-center justify-between gap-3 border-b" style={{ borderColor: 'var(--line)', background: 'var(--bg)', height: 44, flexShrink: 0 }}>
-            <div className="flex items-center gap-1 h-full">
-              {[
-                { id: 'chat', label: '群聊消息', icon: MessageSquare, badge: null },
-                { id: 'forum', label: '论坛广场', icon: BookOpen, badge: forumPostsCount },
-                { id: 'board', label: '任务看板', icon: Columns3, badge: roomTasks.filter((t) => t.status !== 'done').length },
-              ].map((t) => {
-                const Icon = t.icon;
-                const on = view === t.id;
-                return (
-                  <button key={t.id} onClick={() => setView(t.id as any)} className="relative flex items-center gap-1.5 px-3.5 h-full text-[13px] font-medium transition-colors" style={{ color: on ? 'var(--text)' : 'var(--muted)', background: 'transparent', border: 0 }}>
-                    <Icon size={14} color={on ? 'var(--accent)' : undefined} />
-                    <span>{t.label}</span>
-                    {t.badge !== null && <span className="font-mono text-[10px] px-1.5 rounded-full" style={{ background: on ? 'var(--accent-soft)' : 'var(--card-hover)', color: on ? 'var(--accent)' : 'var(--muted)' }}>{t.badge}</span>}
-                    {on && <motion.div layoutId="view-underline" className="absolute bottom-0 left-3 right-3" style={{ height: 2, background: 'var(--accent)' }} />}
-                  </button>
-                );
-              })}
+        <main className="chat-pane">
+          {!ready ? (
+            <div className="h-full flex flex-col items-center justify-center gap-3 px-6">
+              <div className="surface animate-pulse" style={{ width: 320, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
+              <div className="surface animate-pulse" style={{ width: 420, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
+              <div className="surface animate-pulse" style={{ width: 260, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
             </div>
-            {view === 'chat' && chatChannel && (
-              <div className="ml-auto flex items-center gap-2.5 min-w-0 pl-4">
-                <span className="font-semibold text-[13px] truncate"># {chatChannel.name}</span>
-                <span className="text-[12px] truncate hidden lg:inline" style={{ color: 'var(--muted)' }}>{chatChannel.description || '点选成员头像或 @名称 发起协作'}</span>
-                <span className="flex items-center gap-1.5 text-[12px] flex-shrink-0" style={{ color: 'var(--muted)' }}>
-                  <span className={`dot ${onlineBots ? 'dot-online' : 'dot-offline'}`} style={{ width: 6, height: 6 }} />
-                  {onlineBots} 人在线
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 min-h-0 relative">
-            {!ready ? (
-              <div className="h-full flex flex-col items-center justify-center gap-3 px-6">
-                <div className="surface animate-pulse" style={{ width: 320, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
-                <div className="surface animate-pulse" style={{ width: 420, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
-                <div className="surface animate-pulse" style={{ width: 260, maxWidth: '100%', height: 32, background: 'var(--card-hover)' }} />
-              </div>
-            ) : (
-              <>
-                {view === 'chat' && <ChatView />}
-                {view === 'forum' && <ForumView />}
-                {view === 'board' && <BoardView />}
-              </>
-            )}
-          </div>
+          ) : (
+            <>
+              {view === 'chat' && (
+                <ChatView
+                  infoOpen={infoOpen}
+                  onToggleInfo={toggleInfo}
+                  onOpenMember={openMember}
+                />
+              )}
+              {view === 'forum' && <ForumView />}
+              {view === 'board' && <BoardView />}
+            </>
+          )}
         </main>
 
-        <Inspector />
+        {view === 'chat' && infoOpen && <Inspector onClose={closeInfo} />}
       </div>
 
       {wizard.open && <AgentWizardModal initialTab={wizard.tab} invitePreset={invitePreset} onClose={() => setWizard({ ...wizard, open: false })} />}
@@ -151,18 +156,24 @@ function Workspace() {
 function Toasts() {
   const { toasts } = useStore();
   return (
-    <div className="flex flex-col gap-2 pointer-events-none" style={{ position: 'fixed', top: 78, left: '50%', transform: 'translateX(-50%)', width: 420, maxWidth: '90vw', zIndex: 120 }}>
+    <div className="flex flex-col gap-2 pointer-events-none" style={{ position: 'fixed', top: 18, left: '50%', transform: 'translateX(-50%)', width: 420, maxWidth: '90vw', zIndex: 120 }}>
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            initial={{ opacity: 0, x: 30, scale: 0.96 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 20, scale: 0.95 }}
-            className="card-elev rounded-xl px-4 py-3 text-xs pointer-events-auto flex items-center gap-2.5"
-            style={{ borderColor: t.type === 'error' ? 'var(--danger)' : 'var(--accent-line)', background: 'var(--card)', boxShadow: 'var(--shadow-lg)' }}
+            initial={{ opacity: 0, y: -8, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            className="px-4 py-2.5 text-xs pointer-events-auto flex items-center gap-2.5"
+            style={{
+              borderRadius: 12,
+              border: '1px solid var(--line)',
+              background: 'var(--panel)',
+              boxShadow: 'var(--shadow-lg)',
+              color: 'var(--text)',
+            }}
           >
-            <span className="dot" style={{ background: t.type === 'error' ? 'var(--danger)' : 'var(--accent2)' }} />
+            <span className="dot" style={{ background: t.type === 'error' ? 'var(--danger)' : 'var(--ok)' }} />
             <span className="leading-relaxed">{t.text}</span>
           </motion.div>
         ))}

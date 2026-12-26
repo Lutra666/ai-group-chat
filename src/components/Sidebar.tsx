@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, BookOpen, Hash, Plus, X, Check } from 'lucide-react';
+import { BookOpen, Check, Hash, Plus, Radio, Search, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import type { Message } from '../types';
 import { Avatar } from './Avatar';
+import { RoomSwitcher } from './RoomSwitcher';
 
 const LAST_READ_KEY = 'nexus:channel-last-read';
 
@@ -25,12 +27,43 @@ function saveLastRead(map: Record<string, string>) {
   }
 }
 
-export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void }) {
-  const { activeRoom, activeRoomId, channels, members, messages, view, activeChannelId, selectedMemberId, selectChannel, setView, setSelectedMemberId, toast } = useStore();
+function shortTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth() && d.getDate() === y.getDate()) return '昨天';
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`;
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function previewOf(content: string): string {
+  return String(content || '')
+    .replace(/```[\s\S]*?```/g, '[代码]')
+    .replace(/[#*`>_~[\]()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 46);
+}
+
+export function Sidebar({
+  onOpenWizard,
+  onSelectMember,
+}: {
+  onOpenWizard: (tab: string) => void;
+  onSelectMember?: (memberId: string) => void;
+}) {
+  const {
+    activeRoom, activeRoomId, channels, members, messages, view, activeChannelId,
+    selectedMemberId, selectChannel, setView, setSelectedMemberId, toast,
+  } = useStore();
   const [addingKind, setAddingKind] = useState<'group' | 'forum' | null>(null);
   const [newName, setNewName] = useState('');
-  const [showAllMembers, setShowAllMembers] = useState(false);
   const [lastRead, setLastRead] = useState<Record<string, string>>(loadLastRead);
+  const [query, setQuery] = useState('');
 
   const latestByChannel = useMemo(() => {
     const map: Record<string, string> = {};
@@ -41,8 +74,16 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
     return map;
   }, [messages]);
 
-  // Sync read baseline: initialize unseen channels to their latest known message (avoid old-message unread explosion),
-  // and advance the currently viewed channel to its newest message.
+  const latestMsgByChannel = useMemo(() => {
+    const map: Record<string, Message> = {};
+    for (const m of messages) {
+      if (!m.channelId) continue;
+      if (m.kind === 'system' || m.kind === 'task_event' || m.metadata?.streaming) continue;
+      if (!map[m.channelId] || m.createdAt > map[m.channelId].createdAt) map[m.channelId] = m;
+    }
+    return map;
+  }, [messages]);
+
   useEffect(() => {
     const activeCh = channels.find((c) => c.id === activeChannelId);
     const viewingActive = !!activeCh && ((view === 'forum' && activeCh.kind === 'forum') || (view === 'chat' && activeCh.kind === 'group'));
@@ -75,9 +116,14 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
     });
   };
 
-  const groups = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'group'), [channels, activeRoomId]);
-  const forums = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum'), [channels, activeRoomId]);
-  const bots = useMemo(() => members.filter((m) => m.roomId === activeRoomId && m.source !== 'human'), [members, activeRoomId]);
+  const groupsAll = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'group'), [channels, activeRoomId]);
+  const forumsAll = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum'), [channels, activeRoomId]);
+  const botsAll = useMemo(() => members.filter((m) => m.roomId === activeRoomId && m.source !== 'human'), [members, activeRoomId]);
+
+  const q = query.trim().toLowerCase();
+  const groups = q ? groupsAll.filter((c) => c.name.toLowerCase().includes(q)) : groupsAll;
+  const forums = q ? forumsAll.filter((c) => c.name.toLowerCase().includes(q)) : forumsAll;
+  const bots = q ? botsAll.filter((m) => `${m.name} ${m.roleTitle}`.toLowerCase().includes(q)) : botsAll;
 
   const createChannel = async () => {
     if (!addingKind || !newName.trim() || !activeRoomId) return;
@@ -105,137 +151,141 @@ export function Sidebar({ onOpenWizard }: { onOpenWizard: (tab: string) => void 
   const channelItem = (ch: { id: string; name: string; kind: string }) => {
     const isActive = activeChannelId === ch.id && (view === 'forum' ? ch.kind === 'forum' : view === 'chat' && ch.kind === 'group');
     const unread = isActive ? 0 : unreadCountFor(ch.id);
+    const latest = latestMsgByChannel[ch.id];
+    const preview = latest
+      ? `${latest.author?.name ? `${latest.author.name}：` : ''}${previewOf(latest.content)}`
+      : (ch.kind === 'forum' ? '论坛版块 · 暂无主题帖' : '暂无消息，点击开始聊天');
     return (
       <button
         key={ch.id}
+        type="button"
+        className={`conv-item ${ch.kind === 'forum' ? 'forum' : ''} ${isActive ? 'active' : ''}`}
         onClick={() => { markChannelRead(ch.id); selectChannel(ch.id, ch.kind as 'group' | 'forum'); setView(ch.kind === 'forum' ? 'forum' : 'chat'); }}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[13px] transition-all min-w-0 overflow-hidden"
-        style={{
-          background: isActive ? 'var(--accent-soft)' : 'transparent',
-          color: isActive ? 'var(--accent)' : 'var(--muted)',
-          fontWeight: isActive || unread > 0 ? 600 : 400,
-        }}
-        onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = 'var(--card-hover)'; }}
-        onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
       >
-        {ch.kind === 'forum' ? <BookOpen size={14} className="flex-shrink-0" opacity={0.85} /> : <Hash size={14} className="flex-shrink-0" opacity={0.85} />}
-        <span className="truncate flex-1 min-w-0">{ch.name}</span>
-        {unread > 0 && (
-          <span
-            className="flex-shrink-0"
-            style={{
-              minWidth: 20,
-              height: 18,
-              borderRadius: 999,
-              fontSize: 10.5,
-              fontWeight: 700,
-              background: 'var(--accent)',
-              color: 'var(--on-accent)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0 5px',
-            }}
-          >
-            {unread > 99 ? '99+' : unread}
+        <span className="conv-icon">{ch.kind === 'forum' ? <BookOpen size={18} /> : <Hash size={19} />}</span>
+        <span className="conv-main">
+          <span className="conv-top">
+            <span className="conv-name">{ch.name}</span>
+            <span className="conv-time">{shortTime(latest?.createdAt || latestByChannel[ch.id])}</span>
           </span>
-        )}
+          <span className="conv-bottom">
+            <span className="conv-preview">{preview}</span>
+            {unread > 0 && <span className="conv-unread">{unread > 99 ? '99+' : unread}</span>}
+          </span>
+        </span>
       </button>
     );
   };
 
+  const selectMember = (id: string) => {
+    if (onSelectMember) onSelectMember(id);
+    else setSelectedMemberId(id);
+  };
+
   return (
-    <aside className="glass flex flex-col h-full min-h-0 overflow-hidden" style={{ width: 268, maxWidth: 268, borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, borderRight: '1px solid var(--line)', flexShrink: 0 }}>
-      {/* Channels */}
-      <div className="p-3 pb-1 overflow-y-auto" style={{ flexShrink: 0, maxHeight: '38%' }}>
-        <div className="flex items-center justify-between px-1.5 mb-1.5">
-          <span className="section-label">工作群频道</span>
-          <button onClick={() => { setAddingKind(addingKind === 'group' ? null : 'group'); setNewName(''); }} className="side-add" title="新建群频道" aria-label="新建群频道">
-            <Plus size={13} />
-          </button>
-        </div>
-        <div className="space-y-0.5">{groups.map(channelItem)}</div>
-
-        <div className="flex items-center justify-between px-1.5 mt-3.5 mb-1.5">
-          <span className="section-label">论坛版块</span>
-          <button onClick={() => { setAddingKind(addingKind === 'forum' ? null : 'forum'); setNewName(''); }} className="side-add" title="新建论坛版块" aria-label="新建论坛版块">
-            <Plus size={13} />
-          </button>
-        </div>
-        <div className="space-y-0.5">{forums.map(channelItem)}</div>
-
-        {addingKind && (
-          <div className="mt-2 p-2 rounded-lg surface flex items-center gap-1.5 min-w-0">
-            <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && createChannel()} placeholder={addingKind === 'group' ? '新群频道名称' : '新论坛版块名称'} className="input min-w-0" style={{ padding: '5px 8px', fontSize: 12 }} />
-            <button onClick={createChannel} className="btn btn-primary btn-sm flex-shrink-0"><Check size={12} /></button>
-            <button onClick={() => setAddingKind(null)} className="btn btn-ghost btn-sm flex-shrink-0"><X size={12} /></button>
-          </div>
-        )}
+    <aside className="conv-panel">
+      <div className="conv-head">
+        <div className="conv-room"><RoomSwitcher /></div>
       </div>
 
-      {/* Agents */}
-      <div className="px-3 pt-3 flex-1 min-h-0 flex flex-col border-t" style={{ borderColor: 'var(--line)' }}>
-        <div className="flex items-center justify-between px-1.5 mb-1.5 min-w-0">
-          <span className="section-label">智能体成员</span>
-          <button onClick={() => onOpenWizard('local')} className="side-add" title="接入本地智能体" aria-label="接入本地智能体"><Plus size={13} /></button>
+      <div className="conv-search">
+        <div className="conv-search-box">
+          <Search size={15} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索频道、智能体"
+            aria-label="搜索频道、智能体"
+          />
+          {query && (
+            <button type="button" className="side-add" style={{ width: 20, height: 20 }} onClick={() => setQuery('')} aria-label="清空搜索">
+              <X size={12} />
+            </button>
+          )}
         </div>
+      </div>
 
-        <div className="overflow-y-auto overflow-x-hidden space-y-1 pr-1 flex-1 min-h-0 pb-2">
-          {bots.slice(0, showAllMembers ? undefined : 12).map((m) => {
+      <div className="conv-scroll">
+        <div className="conv-section">
+          <span className="conv-section-title">群聊频道</span>
+          <button type="button" onClick={() => { setAddingKind(addingKind === 'group' ? null : 'group'); setNewName(''); }} className="side-add" title="新建群频道" aria-label="新建群频道">
+            <Plus size={14} />
+          </button>
+        </div>
+        {addingKind === 'group' && (
+          <div className="conv-add-row">
+            <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && createChannel()} placeholder="新群频道名称" className="input" style={{ padding: '5px 8px', fontSize: 12, height: 30 }} />
+            <button type="button" onClick={createChannel} className="btn btn-primary btn-sm flex-shrink-0" aria-label="创建"><Check size={12} /></button>
+            <button type="button" onClick={() => setAddingKind(null)} className="btn btn-ghost btn-sm flex-shrink-0" aria-label="取消"><X size={12} /></button>
+          </div>
+        )}
+        <div className="space-y-0.5">{groups.map(channelItem)}</div>
+
+        <div className="conv-section" style={{ marginTop: 6 }}>
+          <span className="conv-section-title">论坛版块</span>
+          <button type="button" onClick={() => { setAddingKind(addingKind === 'forum' ? null : 'forum'); setNewName(''); }} className="side-add" title="新建论坛版块" aria-label="新建论坛版块">
+            <Plus size={14} />
+          </button>
+        </div>
+        {addingKind === 'forum' && (
+          <div className="conv-add-row">
+            <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && createChannel()} placeholder="新论坛版块名称" className="input" style={{ padding: '5px 8px', fontSize: 12, height: 30 }} />
+            <button type="button" onClick={createChannel} className="btn btn-primary btn-sm flex-shrink-0" aria-label="创建"><Check size={12} /></button>
+            <button type="button" onClick={() => setAddingKind(null)} className="btn btn-ghost btn-sm flex-shrink-0" aria-label="取消"><X size={12} /></button>
+          </div>
+        )}
+        <div className="space-y-0.5">{forums.map(channelItem)}</div>
+
+        <div className="conv-section" style={{ marginTop: 6 }}>
+          <span className="conv-section-title">智能体 · {botsAll.length}</span>
+          <button type="button" onClick={() => onOpenWizard('local')} className="side-add" title="接入本地智能体" aria-label="接入本地智能体"><Plus size={14} /></button>
+        </div>
+        <div className="space-y-0.5">
+          {bots.map((m) => {
             const active = selectedMemberId === m.id;
+            const statusText = m.status === 'busy' ? '执行中…' : m.status === 'offline' ? '离线' : (m.roleTitle || '智能体');
             return (
               <button
                 key={m.id}
-                onClick={() => setSelectedMemberId(active ? null : m.id)}
-                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-all min-w-0 overflow-hidden"
-                style={{
-                  background: active ? 'var(--accent-soft)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--text)',
-                }}
-                onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'var(--card-hover)'; }}
-                onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = 'transparent'; }}
+                type="button"
+                className={`conv-item ${active ? 'active' : ''}`}
+                onClick={() => selectMember(m.id)}
+                title={`${m.name} · ${m.roleTitle || '智能体'}`}
               >
-                <Avatar member={m} size={31} />
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[12.5px] font-medium truncate">{m.name}</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-[10.5px] truncate" style={{ color: m.status === 'busy' ? 'var(--warn)' : 'var(--dim)' }}>
-                    <span className="truncate">{m.status === 'busy' ? '执行中…' : m.status === 'offline' ? '离线' : (m.roleTitle || '智能体')}</span>
-                  </div>
-                </div>
+                <Avatar member={m} size={38} />
+                <span className="conv-main">
+                  <span className="conv-top">
+                    <span className="conv-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {m.name}
+                      {m.source === 'demo' && <span className="conv-mini-tag">演示</span>}
+                    </span>
+                  </span>
+                  <span className="conv-bottom">
+                    <span className="conv-preview" style={{ color: m.status === 'busy' ? 'var(--warn)' : undefined }}>{statusText}</span>
+                  </span>
+                </span>
               </button>
             );
           })}
-          {bots.length > 12 && (
-            <button onClick={() => setShowAllMembers(!showAllMembers)} className="w-full text-center text-[11px] py-1.5" style={{ color: 'var(--accent2)', background: 'none', border: 0 }}>
-              {showAllMembers ? '收起列表' : `展开全部 ${bots.length} 位成员`}
-            </button>
-          )}
-          {bots.length === 0 && (
+          {botsAll.length === 0 && (
             <div className="text-center py-4 text-xs flex flex-col items-center gap-2" style={{ color: 'var(--dim)' }}>
               <span>还没有智能体</span>
-              <button onClick={() => onOpenWizard('local')} className="btn btn-sm"><Plus size={12} /> 添加智能体</button>
+              <button type="button" onClick={() => onOpenWizard('local')} className="btn btn-sm"><Plus size={12} /> 添加智能体</button>
             </div>
           )}
         </div>
+
+        {q && groups.length === 0 && forums.length === 0 && bots.length === 0 && (
+          <div className="text-center py-8 text-xs" style={{ color: 'var(--dim)' }}>没有找到匹配的频道或成员</div>
+        )}
       </div>
 
-      {/* Invite footer */}
-      <div className="p-2.5 border-t" style={{ borderColor: 'var(--line)' }}>
-        <button
-          onClick={() => onOpenWizard('remote')}
-          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors"
-          style={{ background: 'transparent', border: 0, textAlign: 'left' }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--card-hover)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-        >
-          <span className="flex flex-col items-start gap-0.5 min-w-0">
-            <span className="text-[10.5px]" style={{ color: 'var(--dim)' }}>群邀请码</span>
-            <span className="font-mono text-[12.5px] font-semibold tracking-wide truncate">{activeRoom?.inviteCode}</span>
-          </span>
-          <span className="flex items-center gap-1 text-[11.5px] flex-shrink-0" style={{ color: 'var(--accent)' }}>
-            邀请成员 <ArrowUpRight size={13} />
+      <div className="conv-foot">
+        <button type="button" onClick={() => onOpenWizard('remote')} className="conv-invite">
+          <span className="conv-invite-icon"><Radio size={16} /></span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-[12.5px] font-medium">邀请成员与接入智能体</span>
+            <span className="block font-mono text-[11px] truncate" style={{ color: 'var(--dim)' }}>邀请码 {activeRoom?.inviteCode || '—'}</span>
           </span>
         </button>
       </div>
