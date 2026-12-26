@@ -35,7 +35,9 @@ if (!globalThis[UNHANDLED_GUARD_KEY]) {
 function getLanAddresses(port) {
   const nets = os.networkInterfaces();
   const list = [];
+  const virtualIface = /(vethernet|wsl|docker|vmware|virtualbox|virtual|hyper-v|loopback|utun|tun|tap)/i;
   for (const [name, addrs] of Object.entries(nets)) {
+    if (virtualIface.test(name)) continue;
     for (const a of addrs || []) {
       if (a.family !== 'IPv4' || a.internal) continue;
       if (a.address.startsWith('169.254.') || a.address.startsWith('198.18.') || a.address.startsWith('198.19.')) continue;

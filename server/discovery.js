@@ -5,7 +5,9 @@ function pickLanHttpUrl(httpPort) {
   let ip = '127.0.0.1';
   try {
     const ifaces = os.networkInterfaces() || {};
-    outer: for (const list of Object.values(ifaces)) {
+    const virtualIface = /(vethernet|wsl|docker|vmware|virtualbox|virtual|hyper-v|loopback|utun|tun|tap)/i;
+    outer: for (const [name, list] of Object.entries(ifaces)) {
+      if (virtualIface.test(name)) continue;
       for (const it of list || []) {
         const family = typeof it.family === 'string' ? it.family : (it.family === 4 ? 'IPv4' : '');
         if (family !== 'IPv4' || it.internal) continue;
