@@ -1,4 +1,4 @@
-export type ThemeId = 'light' | 'aurora' | 'cyber' | 'inkgold';
+export type ThemeId = 'feishu' | 'qq' | 'telegram';
 
 export interface ThemeMeta {
   id: ThemeId; name: string; short: string; en: string;
@@ -6,23 +6,55 @@ export interface ThemeMeta {
 }
 
 export const THEMES: ThemeMeta[] = [
-  { id: 'light', name: '暖白精品', short: '暖白', en: 'PAPER STUDIO', swatch: 'linear-gradient(135deg, #F4F2ED 0%, #FFFFFF 55%, #FF5A36 56%, #FF5A36 100%)', desc: '米白纸感 · 珊瑚橙 · 精品协作' },
-  { id: 'aurora', name: '深空极光', short: '极光', en: 'AURORA DECK', swatch: 'linear-gradient(135deg, #060A13 0%, #0F2238 50%, #38BDF8 51%, #A3E635 100%)', desc: '深空蓝黑 · 极光青 · 立体科技舱' },
-  { id: 'cyber', name: '赛博终端', short: '赛博', en: 'CYBER GRID', swatch: 'linear-gradient(135deg, #040706 0%, #062419 58%, #00FF88 59%, #00E5FF 100%)', desc: '荧光矩阵 · 切角霓虹 · 极客终端' },
-  { id: 'inkgold', name: '墨金雅致', short: '墨金', en: 'INK & GOLD', swatch: 'linear-gradient(135deg, #11100E 0%, #211D16 55%, #C9A96A 56%, #C84B31 100%)', desc: '墨玉宣纸 · 香槟金 · 朱砂印章' },
+  {
+    id: 'feishu',
+    name: '飞书浅色',
+    short: '飞书',
+    en: 'FEISHU LIGHT',
+    swatch: 'linear-gradient(135deg, #3370FF 0%, #3370FF 36%, #FFFFFF 36%, #F5F6F7 100%)',
+    desc: '洁净白 · 协作蓝 · 办公 IM 风格',
+  },
+  {
+    id: 'qq',
+    name: 'QQ 蓝',
+    short: 'QQ',
+    en: 'QQ BLUE',
+    swatch: 'linear-gradient(135deg, #0099FF 0%, #0099FF 36%, #FFFFFF 36%, #EFF6FF 100%)',
+    desc: '清透浅蓝 · 圆润气泡 · 轻快社交',
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram 夜',
+    short: 'TG',
+    en: 'TELEGRAM DARK',
+    swatch: 'linear-gradient(135deg, #0E1621 0%, #17212B 50%, #3390EC 50%, #2B5278 100%)',
+    desc: '深海蓝黑 · 玻璃气泡 · 夜间专注',
+  },
 ];
+
+const LEGACY_MAP: Record<string, ThemeId> = {
+  light: 'feishu',
+  aurora: 'telegram',
+  cyber: 'telegram',
+  inkgold: 'telegram',
+};
 
 export function getInitialTheme(): ThemeId {
   try {
-    const saved = localStorage.getItem('nexus-theme') as ThemeId | null;
-    if (saved && THEMES.some((t) => t.id === saved)) return saved;
+    const saved = localStorage.getItem('nexus-theme');
+    if (saved && THEMES.some((t) => t.id === saved)) return saved as ThemeId;
+    if (saved && LEGACY_MAP[saved]) {
+      localStorage.setItem('nexus-theme', LEGACY_MAP[saved]);
+      return LEGACY_MAP[saved];
+    }
   } catch {}
-  return 'light';
+  return 'feishu';
 }
 
 export function applyTheme(id: ThemeId) {
   document.documentElement.setAttribute('data-theme', id);
-  document.documentElement.style.colorScheme = id === 'light' ? 'light' : 'dark';
+  const dark = id === 'telegram';
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   try { localStorage.setItem('nexus-theme', id); } catch {}
 }
 
