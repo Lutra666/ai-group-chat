@@ -571,13 +571,13 @@ export function AgentWizardModal({ initialTab = 'local', invitePreset = '', onCl
                 <div className="space-y-2 text-xs flex-1">
                   <div className="font-bold text-sm">手机 APK / 相机扫码快速配对</div>
                   <div className="leading-relaxed" style={{ color: 'var(--muted)' }}>
-                    手机安装 <code className="font-mono text-[11px]">NEXUS-Android-v1.0.apk</code> 后打开配对页点「扫码配对」，或用手机自带相机扫此二维码后选择 NEXUS 打开，即可实时查看群聊与对话。
+                    手机安装 <code className="font-mono text-[11px]">NEXUS-Android APK</code> 后打开配对页点「扫码配对」，或用手机自带相机扫此二维码后选择 NEXUS 打开，即可实时查看群聊与对话；界面与 App 壳均支持应用内更新。
                   </div>
                   <div className="text-[11px]" style={{ color: 'var(--dim)' }}>
                     也可以直接点下方按钮下载 APK（若 APK 已由电脑端构建放在 download 目录时可用）
                   </div>
                   <div className="pt-1">
-                    <a href="/api/download/android-apk" download="NEXUS-Android-v1.0.apk" className="btn btn-sm"><Download size={13} /> 下载电脑端已打包 APK</a>
+                    <a href="/api/download/android-apk" download="NEXUS-Android.apk" className="btn btn-sm"><Download size={13} /> 下载电脑端已打包 APK</a>
                   </div>
                 </div>
               </div>

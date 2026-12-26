@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Archive, BookMarked, Check, Crosshair, Hexagon, Keyboard, MessagesSquare, MoreHorizontal, Plus, Radio, Search, Swords,
+  Archive, BookMarked, Check, Crosshair, Hexagon, Keyboard, MessagesSquare, MoreHorizontal, Plus, Radio, RefreshCw, Search, Swords,
 } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
@@ -42,6 +42,12 @@ export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: stri
   const emitOpen = (name: string) => {
     setMenuOpen(false);
     window.dispatchEvent(new CustomEvent(name));
+  };
+
+  const canCheckDesktopUpdate = typeof window !== 'undefined' && typeof (window as any).nexusDesktop?.checkForUpdates === 'function';
+  const checkDesktopUpdate = () => {
+    setMenuOpen(false);
+    try { (window as any).nexusDesktop.checkForUpdates(); } catch {}
   };
 
   const switchMode = async (mode: 'focus' | 'roundtable') => {
@@ -138,6 +144,11 @@ export function Topbar({ onOpenWizard, onOpenSwarm }: { onOpenWizard: (tab: stri
               <button style={menuItemStyle} className="hover:bg-[var(--card-hover)]" onClick={() => emitOpen('nexus:open-tools')}>
                 <Wrench size={14} style={{ color: 'var(--muted)' }} /> 工具调用设置
               </button>
+              {canCheckDesktopUpdate && (
+                <button style={menuItemStyle} className="hover:bg-[var(--card-hover)]" onClick={checkDesktopUpdate}>
+                  <RefreshCw size={14} style={{ color: 'var(--muted)' }} /> 检查桌面端更新
+                </button>
+              )}
 
               <div className="my-1.5 border-t" style={{ borderColor: 'var(--line)' }} />
               <div className="px-3 pt-1 pb-1.5 text-[11px]" style={{ color: 'var(--dim)' }}>外观主题</div>

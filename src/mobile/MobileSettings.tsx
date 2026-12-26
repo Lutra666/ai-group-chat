@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Globe, MonitorSmartphone, Network, Palette, Repeat2, Type, Zap } from 'lucide-react';
+import { Check, Copy, Download, Globe, MonitorSmartphone, Network, Palette, RefreshCw, Repeat2, Type, Zap } from 'lucide-react';
 import { useStore } from '../store';
 import { apiFetch, copyText } from '../utils/http';
 import { MobileSheet } from './MobileSheet';
@@ -7,6 +7,12 @@ import {
   FONT_SCALES, MOBILE_THEMES, getMobileTheme, mobileThemeVars,
 } from './mobileThemes';
 import type { FontScale, MobileThemeId } from './mobileThemes';
+import { checkInterfaceUpdate, fetchBundleManifest } from '../lib/liveUpdate';
+import {
+  checkApkUpdate, downloadApkUpdate, getNativeShellVersion, installApkUpdate,
+  isNativeAndroidApp, isNativeApkUpdateSupported, loadPendingApk, pendingApkSizeMb,
+} from '../lib/apkUpdate';
+import type { ApkUpdateCheck, PendingApkUpdate } from '../lib/apkUpdate';
 
 interface MobileSettingsProps {
   themeId: MobileThemeId;
@@ -32,6 +38,14 @@ export function MobileSettings({
   const [goal, setGoal] = useState('');
   const [roles, setRoles] = useState<string[]>(['scout', 'architect', 'builder', 'critic']);
   const [busy, setBusy] = useState(false);
+  const [uiVersion, setUiVersion] = useState('');
+  const [uiChecking, setUiChecking] = useState(false);
+  const [shellVersion, setShellVersion] = useState('');
+  const [apkCheck, setApkCheck] = useState<ApkUpdateCheck | null>(null);
+  const [apkBusy, setApkBusy] = useState(false);
+  const [pendingApk, setPendingApk] = useState<PendingApkUpdate | null>(() => loadPendingApk());
+  const nativeAndroid = isNativeAndroidApp();
+  const apkSupported = isNativeApkUpdateSupported();
 
   const bots = members.filter((m) => m.roomId === activeRoomId && m.source !== 'human');
 
@@ -41,6 +55,87 @@ export function MobileSettings({
     }
      
   }, [toolMode, activeRoomId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setShellVersion(getNativeShellVersion());
+    setPendingApk(loadPendingApk());
+    fetchBundleManifest().then((m) => { if (!cancelled) setUiVersion(m.version); }).catch(() => {});
+    if (isNativeApkUpdateSupported()) {
+      checkApkUpdate().then((r) => {
+        if (cancelled) return;
+        setApkCheck(r);
+        if (r.shellVersion) setShellVersion(r.shellVersion);
+        setPendingApk(loadPendingApk());
+      }).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [connected]);
+
+  const handleCheckUiUpdate = async () => {
+    if (uiChecking) return;
+    setUiChecking(true);
+    try {
+      const r = await checkInterfaceUpdate({ manual: true });
+      if (r.status === 'error') toast(`检查界面更新失败：${r.message || '网络错误'}`, 'error');
+      else if (r.status === 'up-to-date') toast(`当前界面已是最新版本 v${r.version || uiVersion || '—'}`);
+      else toast(`发现新版本 v${r.version}，正在刷新界面…`);
+    } finally {
+      setUiChecking(false);
+    }
+  };
+
+  const handleCheckApkUpdate = async () => {
+    if (apkBusy) return;
+    setApkBusy(true);
+    try {
+      const r = await checkApkUpdate();
+      setApkCheck(r);
+      if (r.shellVersion) setShellVersion(r.shellVersion);
+      setPendingApk(loadPendingApk());
+      if (r.status === 'up-to-date') toast(`当前 App 已是最新版本 v${r.shellVersion || shellVersion}`);
+      else if (r.status === 'available') toast(`发现新版 App v${r.version}，可下载安装`);
+      else if (r.status === 'unavailable') toast('电脑主机暂未内置安装包');
+      else if (r.status === 'unsupported') toast('当前 App 版本较旧，请手动安装一次新版 APK');
+      else toast(`检查 App 更新失败：${r.message || '网络错误'}`, 'error');
+    } finally {
+      setApkBusy(false);
+    }
+  };
+
+  const handleDownloadApk = async () => {
+    if (apkBusy || apkCheck?.status !== 'available' || !apkCheck.version) return;
+    setApkBusy(true);
+    try {
+      toast('正在从电脑主机下载新版安装包…');
+      const dl = await downloadApkUpdate({
+        version: apkCheck.version,
+        filename: apkCheck.filename,
+        sha256: apkCheck.sha256,
+        url: `${window.location.origin}/api/app/apk`,
+      });
+      if (!dl.ok || !dl.pending) {
+        toast(dl.message || '下载安装包失败', 'error');
+        return;
+      }
+      setPendingApk(dl.pending);
+      const inst = installApkUpdate(dl.pending);
+      if (inst.needPermission) toast('请在系统设置中允许 NEXUS 安装未知应用，返回后再点「安装已下载」');
+      else if (inst.ok) toast('已打开系统安装器，请确认安装');
+      else { setPendingApk(loadPendingApk()); toast(inst.message || '无法启动安装', 'error'); }
+    } finally {
+      setApkBusy(false);
+    }
+  };
+
+  const handleInstallPendingApk = () => {
+    const inst = installApkUpdate(pendingApk);
+    if (inst.needPermission) toast('请在系统设置中允许 NEXUS 安装未知应用，返回后再点「安装已下载」');
+    else if (inst.ok) toast('已打开系统安装器，请确认安装');
+    else { setPendingApk(loadPendingApk()); toast(inst.message || '无法启动安装', 'error'); }
+  };
+
+  const hasPendingForAvailable = !!pendingApk && apkCheck?.status === 'available' && pendingApk.version === apkCheck.version;
 
   const theme = getMobileTheme(themeId);
   const themeVars = mobileThemeVars(theme, fontScale);
@@ -229,7 +324,66 @@ export function MobileSettings({
           </button>
         </section>
 
-        <div className="m-version-foot">NEXUS Mobile v3.2 · 实时同步</div>
+        <section className="m-card">
+          <div className="m-card-head">
+            <Download size={17} color="var(--m-primary)" />
+            <span className="m-card-title">更新与版本</span>
+          </div>
+          <div className="m-update-list">
+            <div className="m-update-row">
+              <div className="m-update-main">
+                <div className="m-update-title">群聊界面 <span className="m-update-ver">v{uiVersion || '…'}</span></div>
+                <div className="m-update-desc">由电脑主机实时提供，更新后自动刷新，无需重装 App</div>
+              </div>
+              <button type="button" className="m-btn-soft m-btn-sm" disabled={uiChecking} onClick={handleCheckUiUpdate}>
+                <RefreshCw size={12} /> {uiChecking ? '检查中…' : '检查更新'}
+              </button>
+            </div>
+
+            {nativeAndroid ? (
+              <div className="m-update-row">
+                <div className="m-update-main">
+                  <div className="m-update-title">安卓 App 壳 <span className="m-update-ver">v{shellVersion || '1.0.0'}</span></div>
+                  <div className="m-update-desc">
+                    {apkCheck?.status === 'available'
+                      ? `发现新版 v${apkCheck.version}${apkCheck.size ? `（${pendingApkSizeMb(apkCheck.size)}）` : ''}`
+                      : apkSupported
+                        ? '界面更新无需重装；原生壳更新可在应用内下载安装'
+                        : '当前 App 壳较旧，请手动安装一次新版 APK 以启用应用内更新'}
+                  </div>
+                </div>
+                {apkCheck?.status === 'available' && apkCheck.version ? (
+                  hasPendingForAvailable ? (
+                    <button type="button" className="m-btn-primary m-btn-sm" disabled={apkBusy} onClick={handleInstallPendingApk}>
+                      <Download size={12} /> 安装已下载
+                    </button>
+                  ) : (
+                    <button type="button" className="m-btn-primary m-btn-sm" disabled={apkBusy} onClick={handleDownloadApk}>
+                      <Download size={12} /> {apkBusy ? '下载中…' : '下载并安装'}
+                    </button>
+                  )
+                ) : pendingApk ? (
+                  <button type="button" className="m-btn-soft m-btn-sm" disabled={apkBusy} onClick={handleInstallPendingApk}>
+                    <Download size={12} /> 安装已下载 v{pendingApk.version}
+                  </button>
+                ) : (
+                  <button type="button" className="m-btn-soft m-btn-sm" disabled={apkBusy || !apkSupported} onClick={handleCheckApkUpdate}>
+                    <RefreshCw size={12} /> {apkBusy ? '检查中…' : '检查更新'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="m-update-row">
+                <div className="m-update-main">
+                  <div className="m-update-title">安卓 App 安装包</div>
+                  <div className="m-update-desc">安装 NEXUS 安卓 App 后，可在应用内下载并安装新版原生壳</div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <div className="m-version-foot">NEXUS Mobile v{uiVersion || '3.3.0'} · 实时同步 · 界面热更新</div>
       </div>
 
       <MobileSheet

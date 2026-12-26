@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { api } from './api';
 import { apiFetch, setAdminToken } from './utils/http';
 import { capMessagesByRoom, mergeByIdPreservingNewer, resolveActiveChannelId } from './storeHelpers';
+import { takeUpdateNotice } from './lib/liveUpdate';
 import type { BootstrapData, Channel, Member, Message, NetworkInfo, Room, RoundtableState, RunItem, TaskItem } from './types';
 
 export interface Toast { id: number; text: string; type?: 'ok' | 'error' | 'info' }
@@ -132,7 +133,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refresh]);
 
-  useEffect(() => { refresh().catch((e) => toast(`连接中枢失败：${e.message}`, 'error')); }, [refresh, toast]);
+  useEffect(() => {
+    refresh().then(() => {
+      const updatedVersion = takeUpdateNotice();
+      if (updatedVersion) toast(`界面已热更新到 v${updatedVersion}`);
+    }).catch((e) => toast(`连接中枢失败：${e.message}`, 'error'));
+  }, [refresh, toast]);
 
   const setActiveRoomId = useCallback((id: string) => {
     activeRoomIdRef.current = id;

@@ -665,6 +665,26 @@
 .m-toast.error .m-dot { background: var(--m-danger); }
 .m-toast.info .m-dot { background: var(--m-primary); }
 
+/* Update & version card */
+.m-update-list { display: flex; flex-direction: column; }
+.m-update-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 0; border-top: 1px solid var(--m-line);
+}
+.m-update-row:first-child { border-top: 0; padding-top: 2px; }
+.m-update-row:last-child { padding-bottom: 2px; }
+.m-update-main { min-width: 0; flex: 1; }
+.m-update-title {
+  font-size: 13px; font-weight: 700; color: var(--m-ink);
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.m-update-ver {
+  font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px;
+  background: var(--m-primary-soft); color: var(--m-primary-ink);
+}
+.m-update-desc { font-size: 11.5px; line-height: 1.5; color: var(--m-muted); margin-top: 3px; }
+.m-update-row .m-btn-soft, .m-update-row .m-btn-primary { flex-shrink: 0; }
+
 @media (min-width: 560px) {
   .mapp-shell { max-width: 480px; margin: 0 auto; border-left: 1px solid var(--m-line); border-right: 1px solid var(--m-line); }
 }

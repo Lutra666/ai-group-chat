@@ -18,6 +18,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { MobileApp } from './mobile/MobileApp';
 import { AdminUnlockModal } from './components/AdminUnlockModal';
 import { ToolGatewaySettings } from './components/ToolGatewaySettings';
+import { autoCheckInterfaceUpdate } from './lib/liveUpdate';
 
 function Workspace() {
   const { ready, view, setView, tasks, activeRoomId, channels, messages, activeChannelId, members } = useStore();
@@ -196,5 +197,6 @@ function RootSwitch() {
 }
 
 export default function App() {
+  useEffect(() => { void autoCheckInterfaceUpdate(); }, []);
   return <StoreProvider><RootSwitch /></StoreProvider>;
 }
