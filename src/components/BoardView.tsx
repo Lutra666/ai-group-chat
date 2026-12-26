@@ -7,13 +7,11 @@ import { Markdown } from './Markdown';
 import type { TaskItem } from '../types';
 
 const COLS: { key: TaskItem['status']; label: string; color: string; hint: string }[] = [
-  { key: 'todo', label: '待办 Todo', color: 'var(--dim)', hint: '待拆解或待认领' },
-  { key: 'doing', label: '进行中 Doing', color: 'var(--warn)', hint: '智能体或成员处理中' },
-  { key: 'review', label: '待验收 Review', color: 'var(--accent2)', hint: '产出已回传待确认' },
-  { key: 'done', label: '已完成 Done', color: 'var(--accent)', hint: '已验收归档' },
+  { key: 'todo', label: '待办', color: 'var(--dim)', hint: '待拆解或待认领' },
+  { key: 'doing', label: '进行中', color: 'var(--warn)', hint: '智能体或成员处理中' },
+  { key: 'review', label: '待验收', color: 'var(--accent2)', hint: '产出已回传待确认' },
+  { key: 'done', label: '已完成', color: 'var(--accent)', hint: '已验收归档' },
 ];
-
-const PRIO = { high: { label: '高优先级', cls: 'chip-rose' }, medium: { label: '中', cls: 'chip-cyan' }, low: { label: '低', cls: '' } };
 
 function NewTaskModal({ onClose }: { onClose: () => void }) {
   const { activeRoomId, activeChannelId, members, toast } = useStore();
@@ -174,23 +172,17 @@ export function BoardView() {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="px-5 py-3 flex items-center justify-between border-b gap-3 flex-wrap" style={{ borderColor: 'var(--line)' }}>
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="font-semibold text-sm flex items-center gap-2"><Columns3 size={15} color="var(--accent)" /> 任务协作看板</span>
-          <div className="flex items-center gap-2">
-            {COLS.map((c) => (
-              <span key={c.key} className="chip font-mono" style={{ borderColor: 'var(--line)', color: c.color }}>
-                {c.label.split(' ')[0]} {filtered.filter((t) => t.status === c.key).length}
-              </span>
-            ))}
-          </div>
-        </div>
+      <div className="px-5 py-2.5 flex items-center justify-between border-b gap-3 flex-wrap" style={{ borderColor: 'var(--line)', minHeight: 44 }}>
+        <span className="text-[12px] flex items-center gap-1.5" style={{ color: 'var(--muted)' }}>
+          共 {filtered.length} 个任务
+          {filtered.length > 0 && <span style={{ color: 'var(--dim)' }}>· 拖拽卡片可调整状态</span>}
+        </span>
         <div className="flex items-center gap-2">
-          <select className="input" style={{ width: 160, padding: '5px 9px', fontSize: 12 }} value={filterMember} onChange={(e) => setFilterMember(e.target.value)}>
+          <select className="input" style={{ width: 150, padding: '5px 9px', fontSize: 12 }} value={filterMember} onChange={(e) => setFilterMember(e.target.value)} aria-label="按负责人筛选">
             <option value="">全部负责人</option>
             {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <button onClick={() => setShowNew(true)} className="btn btn-primary"><Plus size={13} /> 新建任务</button>
+          <button onClick={() => setShowNew(true)} className="btn btn-primary btn-sm"><Plus size={13} /> 新建任务</button>
         </div>
       </div>
 
@@ -211,14 +203,14 @@ export function BoardView() {
                   setDragId(null);
                 }}
               >
-                <div className="px-3.5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--line)' }}>
-                  <div className="flex items-center gap-2 text-xs font-semibold"><span className="dot" style={{ background: col.color }} />{col.label}</div>
-                  <span className="font-mono text-xs" style={{ color: 'var(--dim)' }}>{list.length}</span>
+                <div className="px-3.5 py-2.5 border-b flex items-center justify-between" style={{ borderColor: 'var(--line)' }}>
+                  <div className="flex items-center gap-2 text-xs font-semibold" title={col.hint}><span className="dot" style={{ background: col.color }} />{col.label}</div>
+                  <span className="font-mono text-[11px]" style={{ color: 'var(--dim)' }}>{list.length}</span>
                 </div>
                 <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
                   {list.map((t) => {
                     const assignee = t.assignee || members.find((m) => m.id === t.assigneeMemberId);
-                    const pr = PRIO[t.priority] || PRIO.medium;
+                    const running = t.status === 'doing' && assignee?.status === 'busy';
                     return (
                       <div
                         key={t.id}
@@ -228,10 +220,12 @@ export function BoardView() {
                         className="card-elev rounded-xl p-3 cursor-pointer transition-all min-w-0"
                         style={{ opacity: dragId === t.id ? 0.5 : 1 }}
                       >
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className={`chip ${pr.cls}`} style={{ fontSize: 10 }}>{pr.label}</span>
-                          {t.status === 'doing' && assignee?.status === 'busy' && <Loader2 size={12} className="spin" color="var(--warn)" />}
-                        </div>
+                        {(t.priority === 'high' || running) && (
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            {t.priority === 'high' ? <span className="chip chip-rose" style={{ fontSize: 10 }}>高优先级</span> : <span />}
+                            {running && <Loader2 size={12} className="spin" color="var(--warn)" />}
+                          </div>
+                        )}
                         <div className="font-medium text-[13px] leading-snug mb-1.5 break-words">{t.title}</div>
                         {t.description && <p className="text-[11px] line-clamp-2 mb-2.5" style={{ color: 'var(--dim)', WebkitLineClamp: 2, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{t.description}</p>}
                         <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
@@ -251,7 +245,7 @@ export function BoardView() {
                       </div>
                     );
                   })}
-                  {list.length === 0 && <div className="text-center py-8 text-[11px] rounded-lg border border-dashed" style={{ color: 'var(--dim)', borderColor: 'var(--line)' }}>拖拽卡片到此列</div>}
+                  {list.length === 0 && <div className="text-center py-10 text-[11px]" style={{ color: 'var(--dim)' }}>暂无任务</div>}
                 </div>
               </div>
             );

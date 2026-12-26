@@ -12,7 +12,7 @@ const fmtDate = (iso: string) => {
 };
 
 export function ForumView() {
-  const { activeRoomId, channels, activeChannelId, messages, members, humanMember, toast, selectChannel } = useStore();
+  const { activeRoomId, channels, activeChannelId, messages, members, humanMember, toast } = useStore();
   const forumChannels = useMemo(() => channels.filter((c) => c.roomId === activeRoomId && c.kind === 'forum'), [channels, activeRoomId]);
   const currentForum = forumChannels.find((c) => c.id === activeChannelId) || forumChannels[0];
   const bots = useMemo(() => members.filter((m) => m.roomId === activeRoomId && m.source !== 'human' && m.status !== 'offline'), [members, activeRoomId]);
@@ -86,43 +86,40 @@ export function ForumView() {
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0">
-      {/* Forum bar */}
-      <div className="px-5 py-3 flex items-center justify-between border-b gap-3 flex-wrap" style={{ borderColor: 'var(--line)' }}>
-        <div className="flex items-center gap-2 flex-wrap">
-          <BookOpen size={15} color="var(--accent2)" />
-          {forumChannels.map((c) => (
-            <button key={c.id} onClick={() => selectChannel(c.id, 'forum')} className="chip" style={{ cursor: 'pointer', padding: '5px 10px', fontSize: 12, ...(c.id === currentForum.id ? { color: 'var(--accent)', borderColor: 'var(--accent-line)', background: 'var(--accent-soft)' } : {}) }}>
-              {c.name}
+    <div className="flex flex-1 min-h-0">
+      {/* Post list */}
+      <div className="flex flex-col border-r min-h-0" style={{ width: 284, flexShrink: 0, borderColor: 'var(--line)' }}>
+        <div className="p-3 space-y-2 border-b" style={{ borderColor: 'var(--line)' }}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[13px] truncate">{currentForum.name}</span>
+            <button onClick={() => setCreating(!creating)} className="btn btn-primary btn-sm">
+              <Plus size={12} /> 发起主题帖
             </button>
-          ))}
-        </div>
-        <button onClick={() => setCreating(!creating)} className="btn btn-primary btn-sm">
-          <Plus size={14} /> 发起主题帖
-        </button>
-      </div>
-
-      <div className="flex-1 min-h-0 flex">
-        {/* Post list */}
-        <div className="flex flex-col border-r min-h-0" style={{ width: 310, flexShrink: 0, borderColor: 'var(--line)' }}>
-          <div className="p-3 space-y-2 border-b" style={{ borderColor: 'var(--line)' }}>
-            <div className="relative">
-              <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--dim)' }} />
-              <input className="input" style={{ paddingLeft: 30, paddingTop: 6, paddingBottom: 6 }} placeholder="搜索标题或正文…" value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            {allTags.length > 0 && (
-              <div className="flex gap-1 flex-wrap">
-                {allTags.map((t) => (
-                  <button key={t} onClick={() => setTagFilter(tagFilter === t ? null : t)} className={`chip ${tagFilter === t ? 'chip-cyan' : ''}`} style={{ cursor: 'pointer' }}>#{t}</button>
-                ))}
-              </div>
-            )}
           </div>
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="relative">
+            <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--dim)' }} />
+            <input className="input" style={{ paddingLeft: 30, paddingTop: 6, paddingBottom: 6 }} placeholder="搜索标题或正文…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          {allTags.length > 0 && (
+            <div className="flex gap-1 flex-wrap">
+              {allTags.map((t) => (
+                <button key={t} onClick={() => setTagFilter(tagFilter === t ? null : t)} className={`chip ${tagFilter === t ? 'chip-cyan' : ''}`} style={{ cursor: 'pointer' }}>#{t}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {posts.map((p) => {
               const active = selectedPost?.id === p.id;
               return (
-                <button key={p.id} onClick={() => { setSelectedPostId(p.id); setCreating(false); }} className="w-full text-left p-3 rounded-xl transition-all" style={active ? { background: 'var(--accent-soft)', border: '1px solid var(--accent-line)', boxShadow: 'inset 3px 0 0 var(--accent)', color: 'var(--text)' } : { background: 'transparent', border: '1px solid transparent', color: 'var(--text)' }}>
+                <button
+                  key={p.id}
+                  onClick={() => { setSelectedPostId(p.id); setCreating(false); }}
+                  className="w-full text-left p-3 rounded-lg transition-colors"
+                  style={active ? { background: 'var(--accent-soft)', boxShadow: 'inset 2px 0 0 var(--accent)', color: 'var(--text)' } : { background: 'transparent', color: 'var(--text)' }}
+                  onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = 'var(--card-hover)'; }}
+                  onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = 'transparent'; }}
+                >
                   <div className="flex items-center gap-1.5 mb-1">
                     {p.pinned && <Pin size={10} color="var(--accent)" />}
                     <span className="font-medium text-[12.5px] line-clamp-2 flex-1">{p.title || '无标题'}</span>
@@ -143,7 +140,7 @@ export function ForumView() {
         <div className="flex-1 min-w-0 overflow-y-auto p-6">
           <div className="max-w-3xl mx-auto">
             {creating ? (
-              <div className="glass rounded-2xl p-5 space-y-4">
+              <div className="surface rounded-xl p-5 space-y-4">
                 <div className="font-semibold text-base">发布新的主题帖 <span style={{ color: 'var(--dim)', fontSize: 12 }}>到 {currentForum.name}</span></div>
                 <div><label className="label">标题</label><input className="input" placeholder="一句话概括方案、问题或想法" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
                 <div><label className="label">标签（空格或逗号分隔）</label><input className="input" placeholder="架构 方案 讨论" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} /></div>
@@ -169,9 +166,9 @@ export function ForumView() {
               </div>
             ) : selectedPost ? (
               <div className="space-y-5">
-                <div className="card-elev rounded-2xl p-6">
+                <div className="surface rounded-xl p-5">
                   <div className="flex items-start justify-between gap-4 mb-4">
-                    <h2 className="font-bold leading-snug" style={{ fontSize: 18 }}>{selectedPost.title || '主题讨论'}</h2>
+                    <h2 className="font-semibold leading-snug" style={{ fontSize: 17 }}>{selectedPost.title || '主题讨论'}</h2>
                     <div className="flex gap-1.5 flex-shrink-0">
                       <button onClick={() => api.updateMessage(selectedPost.id, { pinned: !selectedPost.pinned })} className="btn btn-sm" title="置顶"><Pin size={12} color={selectedPost.pinned ? 'var(--accent)' : undefined} /></button>
                       <button onClick={() => toTask(selectedPost)} className="btn btn-sm" title="转为任务"><ListPlus size={12} /> 转任务</button>
@@ -184,7 +181,7 @@ export function ForumView() {
                         {selectedPost.author?.name || '成员'}
                         {selectedPost.author && <SourceBadge source={selectedPost.author.source} short />}
                       </div>
-                      <div className="text-[10.5px]" style={{ color: 'var(--dim)' }}>{fmtDate(selectedPost.createdAt)} · 阅读与讨论</div>
+                      <div className="text-[10.5px]" style={{ color: 'var(--dim)' }}>{fmtDate(selectedPost.createdAt)}</div>
                     </div>
                     <div className="ml-auto flex gap-1.5">
                       {selectedPost.tags.map((t) => <span key={t} className="chip chip-cyan"><Tag size={9} /> {t}</span>)}
@@ -195,11 +192,11 @@ export function ForumView() {
 
                 <div>
                   <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="font-semibold text-sm">全部回复 <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>{replies.length}</span></span>
+                    <span className="font-semibold text-sm">全部回复 <span className="font-mono text-xs" style={{ color: 'var(--dim)' }}>{replies.length}</span></span>
                   </div>
                   <div className="space-y-2.5">
                     {replies.map((r, idx) => (
-                      <div key={r.id} className="glass rounded-xl p-4">
+                      <div key={r.id} className="surface rounded-xl p-4">
                         <div className="flex items-center gap-2 mb-2 text-xs">
                           <Avatar member={r.author || members.find((m) => m.id === r.authorMemberId)} size={24} />
                           <span className="font-medium">{r.author?.name || '成员'}</span>
@@ -209,11 +206,11 @@ export function ForumView() {
                         <Markdown text={r.content} />
                       </div>
                     ))}
-                    {replies.length === 0 && <div className="text-xs text-center py-6 rounded-xl surface" style={{ color: 'var(--dim)' }}>暂无回复，欢迎发表看法</div>}
+                    {replies.length === 0 && <div className="text-xs text-center py-6" style={{ color: 'var(--dim)' }}>暂无回复，欢迎发表看法</div>}
                   </div>
                 </div>
 
-                <div className="card-elev rounded-2xl p-4">
+                <div className="surface rounded-xl p-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>回复本主题</span>
                     <div className="flex items-center gap-1 flex-wrap justify-end">
@@ -240,6 +237,5 @@ export function ForumView() {
           </div>
         </div>
       </div>
-    </div>
   );
 }
