@@ -13,6 +13,9 @@ const {
   waitForHealth,
   sanitizeNotifyText,
   buildNotificationPayload,
+  isPortableEnv,
+  getUpdateDelayMs,
+  canUseAutoUpdater,
 } = require('../desktop/helpers.cjs');
 
 describe('desktop helpers', () => {
@@ -64,6 +67,20 @@ describe('desktop helpers', () => {
       fetchImpl: badFetch, timeoutMs: 300, intervalMs: 100,
     })).rejects.toThrow('后端服务启动超时');
   });
+
+  it('自动更新环境判断：仅安装版启用，便携版/冒烟/开发模式跳过', () => {
+    expect(isPortableEnv({ PORTABLE_EXECUTABLE_DIR: 'C:\\Temp\\nexus' })).toBe(true);
+    expect(isPortableEnv({ PORTABLE_EXECUTABLE_FILE: 'C:\\nexus.exe' })).toBe(true);
+    expect(isPortableEnv({})).toBe(false);
+    expect(getUpdateDelayMs({ NEXUS_UPDATE_DELAY: '1234' })).toBe(1234);
+    expect(getUpdateDelayMs({ NEXUS_UPDATE_DELAY: '0' })).toBe(0);
+    expect(getUpdateDelayMs({ NEXUS_UPDATE_DELAY: 'bad' })).toBe(8000);
+    expect(getUpdateDelayMs({})).toBe(8000);
+    expect(canUseAutoUpdater({ isPackaged: true, isSmoke: false, env: {} })).toBe(true);
+    expect(canUseAutoUpdater({ isPackaged: false, isSmoke: false, env: {} })).toBe(false);
+    expect(canUseAutoUpdater({ isPackaged: true, isSmoke: true, env: {} })).toBe(false);
+    expect(canUseAutoUpdater({ isPackaged: true, isSmoke: false, env: { PORTABLE_EXECUTABLE_DIR: 'C:\\x' } })).toBe(false);
+  });
 });
 
 describe('electron 配置与语法', () => {
@@ -74,6 +91,9 @@ describe('electron 配置与语法', () => {
     expect(cfg.productName).toBe('NEXUS');
     expect(Array.isArray(cfg.win.target)).toBe(true);
     expect(cfg.win.target.some((t) => t.target === 'nsis')).toBe(true);
+    expect(cfg.publish).toEqual([{ provider: 'github', owner: 'Lutra666', repo: 'ai-group-chat' }]);
+    expect(cfg.files).toContain('android/dist/NEXUS-Android-*.apk');
+    expect(cfg.files).toContain('android/dist/nexus-android.json');
   });
 
   it('main.cjs / preload.cjs / smoke-test.mjs 语法检查通过', () => {

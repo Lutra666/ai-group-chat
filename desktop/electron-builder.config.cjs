@@ -4,10 +4,14 @@ module.exports = {
   directories: { output: 'release-dist', buildResources: 'public' },
   asar: false,
   npmRebuild: false,
+  publish: [
+    { provider: 'github', owner: 'Lutra666', repo: 'ai-group-chat' },
+  ],
   files: [
     'desktop/**/*', 'server/**/*', 'dist/**/*', 'public/**/*',
     'connector/**/*', 'mcp/**/*', 'package.json',
-    '!tests/**', '!docs/**', '!server/**/*.test.js'
+    'android/dist/NEXUS-Android-*.apk', 'android/dist/nexus-android.json',
+    '!tests/**', '!docs/**', '!server/**/*.test.js', '!android/dist/*.idsig'
   ],
   extraResources: [{ from: 'skills', to: 'skills' }],
   win: {

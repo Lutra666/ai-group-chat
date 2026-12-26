@@ -1,6 +1,6 @@
 {
   "name": "nexus-ai-group-chat",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "description": "NEXUS 群智中枢 — 本机/局域网/远程多智能体群聊、论坛与协作看板",
@@ -14,11 +14,13 @@
     "pack:invite": "node scripts/make-invite-pack.mjs",
     "lint": "eslint src scripts mcp desktop",
     "electron": "electron .",
-    "dist:win": "node scripts/build-desktop.mjs --win nsis",
-    "dist:portable": "node scripts/build-desktop.mjs --win portable",
+    "dist:win": "node scripts/build-desktop.mjs --win nsis --publish never",
+    "dist:portable": "node scripts/build-desktop.mjs --win portable --publish never",
+    "dist:all": "node scripts/build-desktop.mjs --win --publish never",
     "build:apk": "node scripts/build-android.mjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "express": "^5.1.0",
     "qrcode": "^1.5.4",
     "ws": "^8.18.0"

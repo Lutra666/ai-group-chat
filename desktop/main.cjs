@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, ipcMain, shell, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,9 +10,13 @@ const {
   findFreePort,
   waitForHealth,
   buildNotificationPayload,
+  isPortableEnv,
+  getUpdateDelayMs,
+  canUseAutoUpdater,
 } = require('./helpers.cjs');
 
 const isSmoke = process.env.NEXUS_SMOKE === '1';
+const isPortable = isPortableEnv(process.env);
 const paths = getServerPaths(path.resolve(__dirname, '..'));
 
 // 冒烟测试使用独立 userData 目录，避免与正在运行的 NEXUS 实例争用单实例锁
@@ -31,19 +35,18 @@ let wsClient = null;
 let wsReconnectTimer = null;
 let lastNotifyAt = 0;
 let smokeTimer = null;
+let autoUpdater = null;
+let pendingUpdateVersion = '';
+let updateState = 'idle';
+let manualUpdateCheck = false;
+const updateTimers = [];
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) {
-      createWindow();
-    } else {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    showMainWindow();
   });
 
   if (isSmoke) {
@@ -102,27 +105,177 @@ function createWindow() {
   return mainWindow;
 }
 
+function showMainWindow() {
+  if (!mainWindow) {
+    createWindow();
+  } else {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
 function createTray() {
   let img = nativeImage.createFromPath(paths.icon192);
   if (!img.isEmpty()) img = img.resize({ width: 16, height: 16 });
   tray = new Tray(img);
   tray.setToolTip('NEXUS 群智中枢');
 
-  const showMain = () => {
-    if (!mainWindow) createWindow();
-    else {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  };
+  refreshTrayMenu();
+  tray.on('click', () => showMainWindow());
+}
 
+function refreshTrayMenu() {
+  if (!tray) return;
+  const updateLabel = pendingUpdateVersion ? `重启并安装 v${pendingUpdateVersion}` : '检查更新';
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '显示主窗口', click: showMain },
+    { label: '显示主窗口', click: () => showMainWindow() },
+    { type: 'separator' },
+    { label: updateLabel, click: () => { if (pendingUpdateVersion) void promptInstallUpdate(); else void checkForUpdates(true); } },
+    { label: `当前版本 v${app.getVersion()}`, enabled: false },
     { type: 'separator' },
     { label: '退出 NEXUS', click: () => { isQuitting = true; app.quit(); } },
   ]));
-  tray.on('click', showMain);
+}
+
+function showInfoDialog(title, detail) {
+  try {
+    const opts = { type: 'info', title, message: title, detail };
+    if (mainWindow && mainWindow.isVisible()) void dialog.showMessageBox(mainWindow, opts);
+    else void dialog.showMessageBox(opts);
+  } catch {
+    // ignore
+  }
+}
+
+function setupAutoUpdater() {
+  if (!canUseAutoUpdater({ isPackaged: app.isPackaged, isSmoke, env: process.env })) {
+    if (app.isPackaged && !isSmoke && isPortable) {
+      console.log('[nexus] 便携版不启用自动更新（请使用安装版或手动下载新版安装包）');
+    }
+    return;
+  }
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+
+    autoUpdater.on('checking-for-update', () => {
+      updateState = 'checking';
+    });
+
+    autoUpdater.on('update-available', (info) => {
+      updateState = 'downloading';
+      console.log(`[nexus] update available: v${info.version}`);
+      if (tray) tray.setToolTip(`NEXUS 群智中枢 · 正在下载更新 v${info.version}`);
+    });
+
+    autoUpdater.on('update-not-available', (info) => {
+      updateState = 'idle';
+      if (tray) tray.setToolTip('NEXUS 群智中枢');
+      if (manualUpdateCheck) {
+        manualUpdateCheck = false;
+        showInfoDialog('已是最新版本', `当前版本 v${app.getVersion()} 已是最新${info?.version ? `（最新 v${info.version}）` : ''}。`);
+      }
+    });
+
+    autoUpdater.on('download-progress', (p) => {
+      updateState = 'downloading';
+      if (tray) tray.setToolTip(`NEXUS 群智中枢 · 正在下载更新 ${Math.round(p.percent || 0)}%`);
+    });
+
+    autoUpdater.on('update-downloaded', (info) => {
+      updateState = 'downloaded';
+      pendingUpdateVersion = info.version;
+      console.log(`[nexus] update downloaded: v${info.version}`);
+      if (tray) tray.setToolTip(`NEXUS 群智中枢 · 新版本 v${info.version} 已就绪`);
+      refreshTrayMenu();
+      void promptInstallUpdate();
+    });
+
+    autoUpdater.on('error', (err) => {
+      updateState = 'idle';
+      console.error('[nexus] auto-updater error:', err?.message || err);
+      if (tray) tray.setToolTip('NEXUS 群智中枢');
+      if (manualUpdateCheck) {
+        manualUpdateCheck = false;
+        showInfoDialog('检查更新失败', '无法连接更新服务（GitHub Releases），请检查网络后重试。');
+      }
+    });
+
+    const autoTimer = setTimeout(() => { void checkForUpdates(false); }, getUpdateDelayMs(process.env));
+    autoTimer.unref?.();
+    const periodicTimer = setInterval(() => { void checkForUpdates(false); }, 6 * 60 * 60 * 1000);
+    periodicTimer.unref?.();
+    updateTimers.push(autoTimer, periodicTimer);
+  } catch (e) {
+    console.error('[nexus] auto-updater init failed:', e?.message || e);
+  }
+}
+
+async function promptInstallUpdate() {
+  if (!pendingUpdateVersion) return;
+  const opts = {
+    type: 'info',
+    title: '发现新版本',
+    message: `新版本 v${pendingUpdateVersion} 已下载完成`,
+    detail: '是否立即重启并安装？选择「稍后」会在退出 NEXUS 时自动安装（也可从托盘菜单重启安装）。',
+    buttons: ['立即重启安装', '稍后'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  try {
+    const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts);
+    if (r.response === 0) installUpdateNow();
+  } catch {
+    // ignore
+  }
+}
+
+function installUpdateNow() {
+  if (!autoUpdater) return;
+  isQuitting = true;
+  setTimeout(() => {
+    try {
+      autoUpdater.quitAndInstall();
+    } catch (e) {
+      console.error('[nexus] quitAndInstall failed:', e);
+      isQuitting = false;
+    }
+  }, 200);
+}
+
+async function checkForUpdates(manual) {
+  if (!app.isPackaged) {
+    if (manual) showInfoDialog('检查更新', '开发模式不支持在线更新，请在安装版中生效。');
+    return;
+  }
+  if (isPortable) {
+    if (manual) {
+      showInfoDialog('便携版更新', '便携版不支持自动覆盖更新。请前往 GitHub Releases 下载最新版安装包或便携版；安装版支持自动更新。');
+    }
+    return;
+  }
+  if (!autoUpdater) return;
+  if (updateState === 'downloaded' && pendingUpdateVersion) {
+    void promptInstallUpdate();
+    return;
+  }
+  if (updateState === 'downloading' || updateState === 'checking') {
+    if (manual) showInfoDialog('正在检查更新', '新版本正在检查或后台下载，请稍候…');
+    return;
+  }
+  manualUpdateCheck = manual;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (e) {
+    console.error('[nexus] checkForUpdates failed:', e?.message || e);
+    if (manual) {
+      manualUpdateCheck = false;
+      showInfoDialog('检查更新失败', '无法连接更新服务（GitHub Releases），请检查网络后重试。');
+    }
+  }
 }
 
 function startBackend() {
@@ -202,7 +355,13 @@ async function boot() {
     version: app.getVersion(),
     backendPort,
     isPackaged: app.isPackaged,
+    isPortable,
+    pendingUpdateVersion,
   }));
+  ipcMain.handle('nexus:check-updates', () => {
+    void checkForUpdates(true);
+    return { ok: true };
+  });
 
   backendPort = await findFreePort();
   startBackend();
@@ -211,6 +370,7 @@ async function boot() {
   const win = createWindow();
   createTray();
   connectNotificationsWs();
+  setupAutoUpdater();
 
   if (isSmoke) {
     let smokeReported = false;
@@ -241,6 +401,11 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   isQuitting = true;
   if (smokeTimer) clearTimeout(smokeTimer);
+  for (const timer of updateTimers) {
+    clearTimeout(timer);
+    clearInterval(timer);
+  }
+  updateTimers.length = 0;
   clearTimeout(wsReconnectTimer);
   try { wsClient?.terminate(); } catch {}
   if (backendProcess && !backendProcess.killed) {

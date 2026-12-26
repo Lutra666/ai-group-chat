@@ -79,10 +79,26 @@ function buildNotificationPayload(msg, opts = {}) {
   return { title, body };
 }
 
+function isPortableEnv(env = process.env) {
+  return !!(env && (env.PORTABLE_EXECUTABLE_DIR || env.PORTABLE_EXECUTABLE_FILE));
+}
+
+function getUpdateDelayMs(env = process.env) {
+  const raw = Number(env && env.NEXUS_UPDATE_DELAY);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 8000;
+}
+
+function canUseAutoUpdater(opts = {}) {
+  return !!(opts.isPackaged && !opts.isSmoke && !isPortableEnv(opts.env || process.env));
+}
+
 module.exports = {
   getServerPaths,
   findFreePort,
   waitForHealth,
   sanitizeNotifyText,
   buildNotificationPayload,
+  isPortableEnv,
+  getUpdateDelayMs,
+  canUseAutoUpdater,
 };
