@@ -70,7 +70,7 @@ export async function startServer(options = {}) {
     minShell: options.minShell || '1.0.0',
   });
   const store = createDatabase(dbPath);
-  const seeded = seedWorkspace(store);
+  const seeded = seedWorkspace(store, { includeDemo: options.seedDemo === true });
   if (options.seedDemo === false) {
     // keep store clean of seeded room when explicitly disabled and DB was fresh
     if (seeded?.room && store.listRooms().length === 1 && options.forceEmpty) store.db.exec('DELETE FROM rooms');
